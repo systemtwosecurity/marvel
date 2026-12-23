@@ -17,11 +17,11 @@ describe('rewriteStyleCommand', () => {
     ['python script.py --flag', 'uv run python script.py --flag'],
     ['python3 -m pytest', 'uv run python -m pytest'],
   ])('rewrites `%s` → `%s`', (input, expected) => {
-    expect(rewriteStyleCommand(input)?.rewritten).toBe(expected);
+    expect(rewriteStyleCommand(input, 'Use pnpm or uv')?.rewritten).toBe(expected);
   });
 
   it('preserves the args after the rewritten verb', () => {
-    const out = rewriteStyleCommand('npm install @scope/pkg@1.2.3 -D');
+    const out = rewriteStyleCommand('npm install @scope/pkg@1.2.3 -D', 'Use pnpm');
     expect(out?.rewritten).toBe('pnpm install @scope/pkg@1.2.3 -D');
     expect(out?.note).toMatch(/repo convention/i);
   });
@@ -35,6 +35,15 @@ describe('rewriteStyleCommand', () => {
     'node script.js', // no rule
     'npm run build', // run is not install/add/ci/i — not a style-deny
   ])('falls back to warn (returns null) for `%s`', (cmd) => {
-    expect(rewriteStyleCommand(cmd)).toBeNull();
+    expect(rewriteStyleCommand(cmd, 'Use pnpm or uv')).toBeNull();
+  });
+
+  it.each([
+    ['yarn add react', 'Use npm'],
+    ['npm install react', 'Use yarn'],
+    ['python script.py', 'Use poetry run'],
+    ['pip install requests', 'Use pnpm'],
+  ])('leaves `%s` alone when the reason names another tool: %s', (cmd, reason) => {
+    expect(rewriteStyleCommand(cmd, reason)).toBeNull();
   });
 });

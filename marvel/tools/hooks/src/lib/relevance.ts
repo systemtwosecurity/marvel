@@ -51,6 +51,25 @@ export function compileGlob(pattern: string): (filePath: string) => boolean {
   }
 }
 
+/** Each reading of a pattern's `{a,b}` groups, nested ones included. A group with no comma is literal text. */
+function braceReadings(pattern: string): string[] {
+  const group = /\{([^{}]*,[^{}]*)\}/.exec(pattern);
+  if (!group) return [pattern];
+  const [before, after] = [pattern.slice(0, group.index), pattern.slice(group.index + group[0].length)];
+  return group[1].split(",").flatMap((choice) => braceReadings(before + choice + after));
+}
+
+/**
+ * Whether a glob names the path from its first character to its last, for a setting that decides which files a tool is
+ * given. `*` and `?` stay within one directory, `**` crosses directories, and `{a,b}` is either.
+ */
+export function matchesWholePath(pattern: string, filePath: string): boolean {
+  return braceReadings(pattern).some((reading) => {
+    const source = reading.replace(GLOB_TOKEN, (token) => (token.endsWith("/") ? "(?:.*/)?" : tokenToRegex(token, 1)));
+    return new RegExp(`^${source}$`).test(filePath);
+  });
+}
+
 /**
  * @param pattern - Glob pattern like "src/app/** /page.tsx"
  * @param filePath - File path to test

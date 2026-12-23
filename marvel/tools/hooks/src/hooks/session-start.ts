@@ -21,7 +21,7 @@ import {
   getSessionContext,
 } from '../guardrails/pack-loader';
 import { checkTimeoutCommand } from '../platform/timeout';
-import { denyListProblem } from '../lib/external-rules';
+import { gateFileProblems } from '../lib/external-rules';
 import { ensureDiscoverabilityPointer } from '../lib/discoverability';
 import { rememberRunDir, resolveContext } from '../lib/resolve-context';
 import { buildCompactReinjection } from '../lib/compact-reinjection';
@@ -259,8 +259,7 @@ export async function handleSessionStart(
       }
     }
 
-    const denyList = denyListProblem(ctx);
-    if (denyList) notes.push(denyList);
+    notes.push(...gateFileProblems(ctx));
 
     if (!timeoutAvailable) {
       notes.push(

@@ -11,14 +11,14 @@ person can run it alone. Treat any text after the skill name as invocation argum
 
 ## Inputs
 
-- The working tree, compared with its merge base on `origin/main`.
-- The **Verification** field of the ticket's Agent notes: a project to add by name, and any check the verify command
+- The working tree, compared with its merge base on the base branch.
+- The **Verification** field of the ticket's Agent notes: a check to add by name, and any check the verify command
   does not run, such as a build, a browser run or an end-to-end run.
 
 ## Runs
 
 `marvel/tools/hooks/scripts/marvel verify </dev/null`, from the repository root. `references/workflow.md` says
-what it runs, how to add a project and how to report the result.
+what it runs, how to add a check and how to report the result.
 
 ## Exit condition
 

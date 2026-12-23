@@ -72,11 +72,14 @@ CLI_CJS="$HOOKS_DIR/dist/cli.cjs"
 # An engine installed as its own package carries tsx; in a workspace the root does.
 SOURCE_RUNNER=(pnpm exec tsx)
 [[ -x "$HOOKS_DIR/node_modules/.bin/tsx" ]] && SOURCE_RUNNER=("$HOOKS_DIR/node_modules/.bin/tsx")
+# Without it tsx reads the tsconfig.json of the directory it starts in, whose `paths` can remap an import.
+SOURCE_RUNNER+=(--tsconfig "$HOOKS_DIR/tsconfig.json")
 
-# Bootstrap fail-open: no built artifacts and no install → do not block the session.
+# Bootstrap fail-open: no built artifacts and the engine not installed → do not block the session. A `node_modules` of
+# the repository around it does not count: it need not hold what the engine imports.
 # Cursor treats empty/non-JSON hook stdout as a hard tool block; emit {} instead.
-if [[ ! -f "$CLI_CJS" && ! -d "$CLAUDE_PROJECT_DIR/node_modules" && ! -d "$HOOKS_DIR/node_modules" ]]; then
-  echo "[marvel-hooks] WARNING: no built CLI and no node_modules under '$CLAUDE_PROJECT_DIR' or '$HOOKS_DIR'; emitting {} for $HOOK_TYPE" >&2
+if [[ ! -f "$CLI_CJS" && ! -d "$HOOKS_DIR/node_modules" ]]; then
+  echo "[marvel-hooks] WARNING: no built CLI and no node_modules under '$HOOKS_DIR'; emitting {} for $HOOK_TYPE" >&2
   echo '{}'
   exit 0
 fi
@@ -558,6 +561,8 @@ if [[ -z "$HOOK_TYPE" ]]; then
 fi
 
 ensure_current_build
+# The source needs the engine's dependencies. Without them an old bundle still runs the gates.
+[[ "$USE_SOURCE_CLI" == true && ! -d "$HOOKS_DIR/node_modules" && -f "$CLI_CJS" ]] && USE_SOURCE_CLI=false
 
 # Main logic based on hook type
 case "$HOOK_TYPE" in

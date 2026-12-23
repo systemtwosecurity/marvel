@@ -290,6 +290,7 @@ export const PER_EDIT_LIMITS = {
 export const LESSON_FIELD_LIMITS = {
   /** Rendered inside `- **…**`, so it can never start a line. */
   TITLE: 200,
+  /** A review workflow that puts lessons in a prompt itself has to cut them at the same length. */
   ACTIONABLE: 600,
   /**
    * Provenance fields (`scope`, `context.files_affected`, validation dates) that

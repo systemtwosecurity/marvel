@@ -671,8 +671,9 @@ async function runAgentEvaluation(
   // a `curl -H "Authorization: Bearer …"` is still judged, the token just never
   // leaves the machine.
   const dynamicBody = getUserPromptTemplate(kind)
-    .replace('{command}', escapeForPrompt(redactSensitive(command)))
-    .replace('{description}', description ? escapeForPrompt(redactSensitive(description)) : 'No description');
+    // Functions, so a `$&` or `$'` in the text is not read as a replacement pattern.
+    .replace('{command}', () => escapeForPrompt(redactSensitive(command)))
+    .replace('{description}', () => (description ? escapeForPrompt(redactSensitive(description)) : 'No description'));
   const prompt = {
     staticRubric: getUserRubricForKind(kind),
     dynamicBody,

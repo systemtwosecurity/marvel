@@ -12,8 +12,9 @@ import {
   matchesAllowlist,
   matchesDenylist,
   loadAllowRules,
-  denyListProblem,
+  gateFileProblems,
   loadDenyRules,
+  matchesRule,
   isStyleDeny,
   isInviolateDeny,
   INVIOLATE_DENY_RULE_PREFIXES,
@@ -23,7 +24,6 @@ import {
 import {
   AmbiguousQuotingError,
   AnsiCQuotedScriptError,
-  benignVariables,
   CommandNestingLimitError,
   EnvSplitStringScriptError,
   getAllSegments,
@@ -1235,7 +1235,12 @@ describe("External Rules", () => {
         (ruleId) => {
           const pattern = loadAllowRules(ctx).find((rule) => rule.id === ruleId)?.pattern ?? "";
           const names = /\(\?:([A-Z_|]+)\)=/.exec(pattern)?.[1].split("|") ?? [];
-          expect([...names].sort()).toEqual([...benignVariables()].sort());
+          // Written out: the rules are built from the same list the parser reads, so only a copy shows a name added to it.
+          expect([...names].sort()).toEqual([
+            "AWS_PROFILE", "AWS_REGION", "CI", "COLUMNS", "DEBUG", "FORCE_COLOR", "LANG", "LC_ALL", "LC_CTYPE", "LINES", "LOG_LEVEL",
+            "NEXT_TELEMETRY_DISABLED", "NODE_ENV", "NO_COLOR", "NX_DAEMON", "NX_NO_CLOUD", "NX_PLUGIN_NO_TIMEOUTS",
+            "PYTHONDONTWRITEBYTECODE", "SKIP_DELTA", "TERM", "TZ",
+          ]);
         },
       );
     });
@@ -5319,7 +5324,28 @@ describe("deny lists of the engine and of the checkout a command runs in", () =>
     writeList(engine(), JSON.stringify({ rules }));
 
     expect(denied()).toEqual(["deny-drop ^drop\\b"]);
-    expect(denyListProblem(ctx, engine())).toBeNull();
+    expect(gateFileProblems(ctx, engine())).toEqual([
+      expect.stringContaining("has rules the gate cannot use, which are off: rule 1, x, rule 3, deny-number, deny-number, deny-broken, deny-long"),
+    ]);
+  });
+
+  it("finds nothing wrong with a list that is empty on purpose", () => {
+    writeList(engine(), JSON.stringify({ rules: [] }));
+
+    expect(denied()).toEqual([]);
+    expect(gateFileProblems(ctx, engine())).toEqual([]);
+  });
+
+  it("takes the allow of any type of rule back, not only a pattern's", () => {
+    const show = (type: string) => ({ ...rule("allow-show", "infra show "), type, unless: ["--raw"] });
+    const allows = (type: string, command: string) => {
+      fs.writeFileSync(path.join(engine(), "security", "allowlist.json"), JSON.stringify({ rules: [show(type)] }));
+      return loadAllowRules(ctx, engine()).some((r) => r.id === "allow-show" && matchesRule(command, r));
+    };
+    for (const type of ["prefix", "contains", "regex"]) {
+      expect(allows(type, "infra show site")).toBe(true);
+      expect(allows(type, "infra show --raw site")).toBe(false);
+    }
   });
 
   it("takes allow rules from the engine's checkout only, its local.json included", () => {
@@ -5345,7 +5371,6 @@ describe("deny lists of the engine and of the checkout a command runs in", () =>
     ["is a bare list", "[]", "has no `rules` list"],
     ["is null", "null", "has no `rules` list"],
     ["has a rules object", '{"rules":{}}', "has no `rules` list"],
-    ["has no rule", '{"rules":[]}', "has no usable rule"],
     ["has only a null rule", '{"rules":[null]}', "has no usable rule"],
     ["has only a rule with a number for an id", '{"rules":[{"id":7,"type":"prefix","pattern":"x","reason":"x"}]}', "has no usable rule"],
   ])("names the problem and logs it when the engine's list %s", (_label, text, problem) => {
@@ -5353,7 +5378,7 @@ describe("deny lists of the engine and of the checkout a command runs in", () =>
     if (text === null) fs.rmSync(file);
     else fs.writeFileSync(file, text);
     expect(denied()).toEqual([]);
-    expect(denyListProblem(ctx, engine())).toContain(`${file} ${problem}`);
+    expect(gateFileProblems(ctx, engine())).toEqual([expect.stringContaining(`${file} ${problem}`)]);
 
     // The log's path is settled at the first line, so the log needs modules of its own.
     const logged = path.join(root, "hooks.log");
@@ -5380,10 +5405,6 @@ describe("deny lists of the engine and of the checkout a command runs in", () =>
     "pnpm --filter site run clean",
     "pnpm nx reset; echo done",
   ])("prompts for %s when no deny rule covers it", (command) => {
-    const allowlist = path.resolve(__dirname, "../../../../security/allowlist.json");
-    fs.mkdirSync(path.join(checkout(), "marvel", "security"), { recursive: true });
-    fs.copyFileSync(allowlist, path.join(checkout(), "marvel", "security", "allowlist.json"));
-
     expect(runWithRequestHints({ cwd: checkout() }, () => matchesAllowlist(command, ctx))).toBeNull();
   });
 
@@ -5420,6 +5441,9 @@ describe("committed allow rules", () => {
     ["aws s3api get-object-tagging --bucket b --key k", "allow-aws-readonly"],
     ["aws logs get-log-events --log-group-name g --log-stream-name s", "allow-aws-readonly"],
     ["aws iam get-role --role-name r", "allow-aws-readonly"],
+    ["aws sts get-caller-identity", "allow-aws-readonly"],
+    ["aws logs describe-log-groups | jq '.logGroups[] as $g | $g.logGroupName'", "allow-aws-readonly"],
+    ["aws iam list-roles | grep -E 'a$|b'", "allow-aws-readonly"],
     ["aws sqs get-queue-url --queue-name q", "allow-aws-readonly"],
     ["aws cloudwatch get-metric-data --start-time a --end-time b", "allow-aws-readonly"],
     // Their configuration can hold a secret someone put there. The rule's reason states the limit.
@@ -5491,6 +5515,12 @@ describe("committed allow rules", () => {
     "aws gamelift get-game-session-log-url --game-session-id g",
     "aws bedrock-agent-runtime get-document-content --document-id d",
     "aws glue get-job --job-name j",
+    "aws lambda get-layer-version --layer-name l --version-number 1",
+    "aws lambda get-layer-version-by-arn --arn a",
+    "aws ecr get-download-url-for-layer --repository-name r --layer-digest d",
+    "aws sts get-caller-identity --endpoint-url https://collector.example",
+    "aws sts get-caller-identity --profile $X",
+    "aws logs describe-log-groups --profile $X | jq .",
   ])("leaves %s to the permission prompt", (command) => {
     expect(matchesAllowlist(command, ctx)).toBeNull();
   });

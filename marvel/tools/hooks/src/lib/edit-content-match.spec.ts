@@ -57,8 +57,8 @@ describe('contentKeywords', () => {
 
   it('does not split a lowercase run that merely contains a shorter word', () => {
     // Splitting is driven by case boundaries, not by dictionary lookup, so
-    // `rediscovery` must not yield `order`.
-    expect(contentKeywords('rediscovery pass', { splitIdentifiers: true })).not.toContain('order');
+    // `reordering` must not yield `order`.
+    expect(contentKeywords('reordering pass', { splitIdentifiers: true })).not.toContain('order');
   });
 
   it('leaves identifiers joined unless splitting is asked for', () => {

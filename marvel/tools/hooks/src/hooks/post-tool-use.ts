@@ -245,14 +245,12 @@ export function handlePostToolUse(input: PostToolUseHookInput): SyncHookJSONOutp
  * - regex: pattern to match against each line
  * - message: warning shown to the model
  * - extensions: file extensions this rule applies to (undefined = all code files)
- * - exclude: skip files matching these path fragments
  */
 const ANTI_PATTERN_RULES: Array<{
   id: string;
   regex: RegExp;
   message: string;
   extensions?: string[];
-  exclude?: string[];
 }> = [
   {
     id: 'weak-assertion-called-only',
@@ -291,10 +289,6 @@ export function scanContentForAntiPatterns(
   for (const rule of ANTI_PATTERN_RULES) {
     // Extension filter
     if (rule.extensions && !rule.extensions.some((e) => normalizedPath.endsWith(e))) {
-      continue;
-    }
-    // Exclude filter
-    if (rule.exclude && rule.exclude.some((frag) => normalizedPath.includes(frag))) {
       continue;
     }
 

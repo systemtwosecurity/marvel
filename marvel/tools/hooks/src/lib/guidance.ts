@@ -6,55 +6,6 @@
 
 import type { GuidanceType } from "../types/implicit-marvel";
 
-// Category keywords for classification.
-// Projects should customize this map by adding packs with relevant keywords.
-// These are generic starter categories that ship with MARVEL.
-const CATEGORY_KEYWORDS: Record<string, string[]> = {
-  "code-quality": [
-    "typescript",
-    "type",
-    "interface",
-    "async",
-    "await",
-    "promise",
-    "validation",
-    "error",
-    "pattern",
-    "import",
-    "export",
-  ],
-  "git-workflow": [
-    "git",
-    "commit",
-    "branch",
-    "merge",
-    "rebase",
-    "push",
-    "pull",
-    "worktree",
-  ],
-  "testing": [
-    "test",
-    "mock",
-    "assert",
-    "coverage",
-    "fixture",
-    "vitest",
-    "jest",
-    "expect",
-  ],
-  "security": [
-    "auth",
-    "security",
-    "cors",
-    "sanitize",
-    "validate",
-    "injection",
-    "xss",
-    "csrf",
-  ],
-};
-
 // Direction patterns (explicit instructions)
 const DIRECTION_PATTERNS = [
   /always\s+/i,
@@ -221,24 +172,4 @@ export function detectGuidanceType(
   }
 
   return "clarification";
-}
-
-/**
- * Detect the category of guidance based on keywords.
- */
-export function detectCategory(prompt: string): string | undefined {
-  const normalizedPrompt = prompt.toLowerCase();
-
-  let bestCategory: string | undefined;
-  let bestScore = 0;
-
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    const score = keywords.filter((kw) => normalizedPrompt.includes(kw)).length;
-    if (score > bestScore) {
-      bestScore = score;
-      bestCategory = category;
-    }
-  }
-
-  return bestCategory;
 }

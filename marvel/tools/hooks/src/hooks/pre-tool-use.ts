@@ -435,7 +435,7 @@ export async function handlePreToolUse(
             // command to the approved tool (pnpm/uv) in-flight via updatedInput. If the
             // command is too ambiguous to rewrite safely, warn and let
             // PermissionRequest decide, which denies it with the rule's reason.
-            const rw = rewriteStyleCommand(command);
+            const rw = rewriteStyleCommand(command, secResult.reason);
             if (rw) {
               bashRewrite = rw;
             } else {

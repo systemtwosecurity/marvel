@@ -999,6 +999,11 @@ function parseScript(
 
   const opensConditional = (): boolean => word === "[[" && !wordQuoted;
 
+  const recordWriteTarget = (target: string): void => {
+    const computed = expanded || [...literal].some((j) => "*?[{".includes(word[j]));
+    scan.writeTargets.push({ word: target, computed });
+  };
+
   const endWord = (): void => {
     if (!inWord) return;
     // Quoted prose may show a subscript with an escaped `$`, which the shell does not expand.
@@ -1020,13 +1025,12 @@ function parseScript(
     } else if (dropNextWord) {
       dropNextWord = false;
       if (nextWordIsWritten) {
-        const computed = expanded || [...literal].some((j) => "*?[{".includes(word[j]));
-        scan.writeTargets.push({ word, computed });
+        recordWriteTarget(word);
         // zsh reads `>!f` and `>! f` as `>|f`, bash as a file named `!f` or `!`. Both are recorded, and the words of
         // the command stay as bash reads them, so no command after it is hidden from the deny rules.
         if (word.startsWith("!") && !wordQuoted) {
           if (word === "!") wordAfterBang = true;
-          else scan.writeTargets.push({ word: word.slice(1), computed });
+          else recordWriteTarget(word.slice(1));
         }
       }
     } else {
@@ -1054,8 +1058,7 @@ function parseScript(
       const braced = expandBraces(word, literal);
       if (wordAfterBang) {
         wordAfterBang = false;
-        const computed = expanded || [...literal].some((j) => "*?[{".includes(word[j]));
-        scan.writeTargets.push({ word, computed });
+        recordWriteTarget(word);
       }
       if ([...literal].some((j) => "*?[".includes(word[j]))) {
         for (const item of braced) scan.globWords.add(item);
@@ -2843,8 +2846,7 @@ export function benignVariables(): ReadonlySet<string> {
   return new Set([...BENIGN_VARIABLES, ...repoConfig().benignVariables]);
 }
 
-const isBenignName = (name: string): boolean =>
-  BENIGN_VARIABLES.has(name) || repoConfig().benignVariables.includes(name);
+const isBenignName = (name: string): boolean => benignVariables().has(name);
 
 /** Whether a `NAME=value` word sets a harmless variable (`NAME+=` and `NAME[i]=` do not). */
 export function isBenignAssignment(word: string): boolean {

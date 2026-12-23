@@ -1,22 +1,18 @@
 {
   "rules": [
     {
-      "id": "deny-curl-write-methods",
+      "id": "deny-git-push-mirror",
       "type": "regex",
-      "pattern": "^curl\\b.*(?:\\s-X[\\s'\"=]*(?:[Pp][Oo][Ss][Tt]|[Pp][Uu][Tt]|[Pp][Aa][Tt][Cc][Hh]|[Dd][Ee][Ll][Ee][Tt][Ee])\\b|\\s--request[\\s'\"=]*(?:[Pp][Oo][Ss][Tt]|[Pp][Uu][Tt]|[Pp][Aa][Tt][Cc][Hh]|[Dd][Ee][Ll][Ee][Tt][Ee])\\b)",
-      "reason": "curl with explicit write method (POST/PUT/PATCH/DELETE). Separator class [\\s'\"=]* covers space, single/double quotes, and `--request=METHOD` form."
+      "matchExecutedCommands": true,
+      "pattern": "^(?:\\S*/)?git\\s+(?:-[Cc]\\s+\\S+\\s+|--?[A-Za-z][\\w-]*(?:=\\S+)?\\s+)*push\\s+(?:\\S+\\s+)*?--mirror(?=\\s|$)",
+      "reason": "git push --mirror force-updates every branch and tag on the remote and deletes the ones you do not have locally. Push the branch you mean by name."
     },
     {
-      "id": "deny-curl-data-upload",
+      "id": "deny-gh-repo-delete",
       "type": "regex",
-      "pattern": "^curl\\b.*(?:\\s-d\\S*|\\s--data(?:-binary|-raw|-urlencode)?[\\s'\"=]|\\s-F\\S*|\\s--form[\\s'\"=]|\\s-T\\S*|\\s--upload-file[\\s'\"=]|\\s--json[\\s'\"=]|\\s--data\\b|\\s--form\\b|\\s--upload-file\\b|\\s--json\\b)",
-      "reason": "curl with data/file upload (-d/--data*/-F/--form/-T/--upload-file/--json). Separator class covers space/quote/equals so --data=foo and --form='x' don't bypass."
-    },
-    {
-      "id": "deny-curl-output-to-system",
-      "type": "regex",
-      "pattern": "^curl\\b.*(?:\\s-o\\s*['\"]?/(?:etc|var|usr|bin|sbin|lib|boot|sys|proc)\\b|\\s--output[\\s'\"=]*/(?:etc|var|usr|bin|sbin|lib|boot|sys|proc)\\b)",
-      "reason": "curl --output to system directory. Separator class covers --output=/etc/... and --output \"/etc/...\" forms."
+      "matchExecutedCommands": true,
+      "pattern": "^(?:\\S*/)?gh\\s+repo\\s+delete(?=\\s|$)",
+      "reason": "Deletes a GitHub repository with its issues and pull requests. Do this yourself on GitHub if you mean it."
     }
   ]
 }

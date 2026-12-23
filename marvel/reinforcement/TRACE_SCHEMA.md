@@ -24,7 +24,7 @@ This document describes the trace schema used to record MARVEL runs.
 | reflection-*.json | NOT IMPLEMENTED | Not written by the hooks; the full marvel-plan workflow describes a pre-reflection step that nothing reads |
 | feedback.txt | NOT IMPLEMENTED | Never written |
 
-**Implementation:** the hook handlers under `marvel/tools/hooks/src/hooks/` write run.json, guidance.jsonl and tool_calls.jsonl. The files a run holds today are listed in [DATA_RETENTION.md](DATA_RETENTION.md).
+**Implementation:** the hook handlers under `marvel/tools/hooks/src/hooks/` write run.json, guidance.jsonl and tool_calls.jsonl.
 
 ## Overview
 
@@ -475,4 +475,4 @@ Patterns to redact:
 
 ## Retention Policy
 
-See `DATA_RETENTION.md` for retention windows and cleanup policies.
+A run directory is local and gitignored. Delete one whenever it is no longer useful.

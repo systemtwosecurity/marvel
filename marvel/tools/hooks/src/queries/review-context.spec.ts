@@ -122,6 +122,8 @@ describe('review-context modes', () => {
     [['--unknown'], '--unknown'],
     [['--base'], '--base'],
     [['--staged', '--base', 'main'], '--staged'],
+    [['-Oorder'], '-Oorder'],
+    [['--base', '-Oorder'], '--base'],
   ])('rejects %j instead of silently reviewing the default diff', async (args, named) => {
     await expect(generateReviewContext(args)).rejects.toThrow(`Unknown review-context argument: ${named}`);
     expect(mockedExecFileSync).not.toHaveBeenCalled();

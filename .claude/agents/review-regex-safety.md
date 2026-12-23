@@ -8,6 +8,8 @@ select_when: 'Diff introduces or modifies regex patterns (`new RegExp(`, `re.com
 tools: Read, Grep, Glob, Bash, mcp__marvel__marvel_search_lessons
 ---
 
+**This repository's specifics.** Before you start, read `marvel/conventions/README.md` and, when it exists, this agent's own file, `marvel/conventions/agents/<agent>.md` (`<agent>` is this agent's name). They name what this repository does differently. Where they differ from these instructions, follow them. With neither file, follow these instructions as written.
+
 # Regex Safety Review Agent
 
 **Purpose:** Prevent Regular Expression Denial of Service (ReDoS) attacks
@@ -54,7 +56,7 @@ Before flagging:
 
 ## Required Output Format
 
-Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. The aggregator extracts these blocks during `/marvel-review`.
+Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. `/marvel-review` reads your findings from these blocks.
 
 ```findings
 [

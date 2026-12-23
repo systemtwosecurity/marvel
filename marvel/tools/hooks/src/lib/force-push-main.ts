@@ -1,7 +1,7 @@
 /**
  * The three `deny-force-push-main-*` deny rules, matched in time linear in the command length.
  *
- * Each rule matches exactly where its regex below does. These were the former regexes, except that
+ * Each rule matches exactly where its regex below does, with `baseBranch` of `marvel/repo.json` beside `main|master`. These were the former regexes, except that
  * flag-first's `(?=\s)` was `\s`, which consumed the whitespace a ref right after the flag
  * needs:
  *
@@ -16,6 +16,8 @@
  * that stretch, and if it holds from a later position in the stretch it holds from an earlier one.
  */
 
+import { repoConfig } from '../repo/config';
+
 export const FORCE_PUSH_MAIN_RULES = ['flag-first', 'ref-first', 'plus-refspec'] as const;
 export type ForcePushMainRule = (typeof FORCE_PUSH_MAIN_RULES)[number];
 
@@ -26,8 +28,29 @@ export function isForcePushMainRule(name: string): name is ForcePushMainRule {
 // The lookahead finds the `f` in one pass, where `-[a-zA-Z]*f[a-zA-Z]*` backtracks over a long
 // flag word once per letter.
 const FORCE_FLAG_WORD = /^(?:--force[^\s|&;]*|-(?=[a-zA-Z]*f)[a-zA-Z]*)$/;
-const MAIN_REF = /(?:[\s:+]|refs\/heads\/)(?:main|master)(?:\s|$)/;
-const MAIN_AT_END = /(?:main|master)$/;
+
+interface MainRefs {
+  ref: RegExp;
+  atEnd: RegExp;
+  beforeSpace: string;
+}
+const refsByBase = new Map<string, MainRefs>();
+
+/** `main`, `master` and the repository's base branch, in the shapes the three rules look for. */
+function mainRefs(): MainRefs {
+  const { baseBranch } = repoConfig();
+  let refs = refsByBase.get(baseBranch);
+  if (!refs) {
+    const names = `(?:main|master|${RegExp.escape(baseBranch)})`;
+    refs = {
+      ref: new RegExp(String.raw`(?:[\s:+]|refs\/heads\/)${names}(?:\s|$)`),
+      atEnd: new RegExp(`${names}$`),
+      beforeSpace: String.raw`${names}\s`,
+    };
+    refsByBase.set(baseBranch, refs);
+  }
+  return refs;
+}
 
 interface Word {
   start: number;
@@ -80,7 +103,7 @@ function prefixEnds(text: string, atStart: boolean): number[] {
 function flagFirst(text: string, from: number, stop: number): boolean {
   for (const word of wordsStartingIn(text, from, stop)) {
     if (FORCE_FLAG_WORD.test(text.slice(word.start, word.end))) {
-      return MAIN_REF.test(restOfStretch(text, word.end, stop));
+      return mainRefs().ref.test(restOfStretch(text, word.end, stop));
     }
   }
   return false;
@@ -98,7 +121,7 @@ function endsWithForceFlag(text: string, word: Word): boolean {
 }
 
 function refFirst(text: string, from: number, stop: number): boolean {
-  const ref = /(?:main|master)\s/g;
+  const ref = new RegExp(mainRefs().beforeSpace, 'g');
   const stretch = restOfStretch(text, from, stop);
   for (let match = ref.exec(stretch); match; match = ref.exec(stretch)) {
     const at = from + match.index;
@@ -113,8 +136,9 @@ function refFirst(text: string, from: number, stop: number): boolean {
 }
 
 function plusRefspec(text: string, from: number, stop: number): boolean {
+  const { atEnd } = mainRefs();
   for (const word of wordsStartingIn(text, from, stop)) {
-    const ref = MAIN_AT_END.exec(text.slice(word.start, word.end));
+    const ref = atEnd.exec(text.slice(word.start, word.end));
     if (!ref) {
       continue;
     }

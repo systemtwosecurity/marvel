@@ -146,6 +146,17 @@ describe('evaluateBashCommandClaudeP — subprocess spawning + budget enforcemen
     expect(result).toBeNull();
   });
 
+  it('gives the evaluator the command as it is, dollar signs included', async () => {
+    mockedSpawn.mockImplementation(() => {
+      throw new Error('stop here');
+    });
+    const command = "kill $$ $& $' $`";
+
+    await evaluateBashCommandClaudeP(command, undefined, 1000);
+
+    expect(JSON.stringify(mockedSpawn.mock.calls[0])).toContain(JSON.stringify(command).slice(1, -1));
+  });
+
   it('returns null and kills the process when subprocess exceeds budget', async () => {
     const fake = makeFakeProc();
     mockedSpawn.mockReturnValue(widenTo<ReturnType<typeof spawn>>()(fake));

@@ -9,6 +9,8 @@
 # and the watch loop declares STATE: CLEAN over an unread PR.
 set -eo pipefail
 
+# With CDPATH set, `cd` prints the directory it finds, and the paths captured below would hold it twice.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=marvel/tools/scripts/lib/gh-graphql-paginate.sh
 # SCRIPT_DIR resolves this committed helper at runtime.
@@ -112,8 +114,25 @@ ALL_COMMENTS=$(gh api "repos/$OWNER/$REPO/issues/$PR_NUM/comments" --paginate --
 # while the bot was re-posting the summary would otherwise hide the new findings.
 HEAD_SHA=$(gh pr view "$PR_NUM" --json headRefOid --jq '.headRefOid')
 REPO_CONFIG="${MARVEL_REPO_CONFIG:-$SCRIPT_DIR/../../repo.json}"
-REVIEW_BOT=$(jq -c '.reviewBot // null' "$REPO_CONFIG" 2>/dev/null || true)
-REVIEW_BOT="${REVIEW_BOT:-null}"
+REVIEW_BOT=null
+PR_COMMENT_SETTINGS='{}'
+if [ -f "$REPO_CONFIG" ]; then
+  # A file that cannot be read must not pass for a repository with no review bot.
+  if ! REVIEW_BOT=$(jq -c '.reviewBot // null' "$REPO_CONFIG"); then
+    echo "pr-triage-info: $REPO_CONFIG is not valid JSON" >&2
+    exit 1
+  fi
+  PR_COMMENT_SETTINGS=$(jq -c '.prComments // {}' "$REPO_CONFIG")
+fi
+MISSING=$(jq -r 'if . == null then empty else
+  [("summaryMarker", "sessionMarker", "reviewedShaMarker", "verdictClear", "verdictCount") as $key | select(.[$key] | type != "string") | $key]
+  + [("findingsMarkers", "noticeMarkers") as $key | select(.[$key] | type != "array") | $key]
+  + [("verdict", "reviewed", "advisory") as $key | select((.labels | objects | .[$key]) | type != "string") | "labels." + $key]
+  | join(", ") end' <<<"$REVIEW_BOT")
+if [ -n "$MISSING" ]; then
+  echo "pr-triage-info: reviewBot in $REPO_CONFIG lacks $MISSING" >&2
+  exit 1
+fi
 REVIEW=$(echo "$ALL_COMMENTS" | jq -c --arg head "$HEAD_SHA" --argjson bot "$REVIEW_BOT" -f "$SCRIPT_DIR/lib/review-summary.jq")
 echo "### Latest Review"
 echo ""
@@ -144,8 +163,10 @@ NOISE_BOT_LOGINS='^(nx-cloud\[bot\]|dependabot\[bot\])$'
 #     - any comment carrying a `pr-triage`-prefixed marker (the loop's
 #       processing replies, final summary tagged `<!-- pr-triage:auto -->`,
 #       and ledger audit tagged `<!-- pr-triage-ledger-audit -->`)
-TRIAGE_IDS=$(echo "$ALL_COMMENTS" | jq -r --arg noise "$NOISE_BOT_LOGINS" '.[]
+#   - authors `prComments.ignoreAuthors` of marvel/repo.json names, as get_pr_comments.py drops them
+TRIAGE_IDS=$(echo "$ALL_COMMENTS" | jq -r --arg noise "$NOISE_BOT_LOGINS" --argjson settings "$PR_COMMENT_SETTINGS" '.[]
   | select(.user.login | test($noise) | not)
+  | select(.user.login as $login | any($settings.ignoreAuthors[]?; . as $name | $login | ascii_downcase | contains($name | ascii_downcase)) | not)
   | select(.body | test("<!-- pr-triage") | not)
   | .id')
 

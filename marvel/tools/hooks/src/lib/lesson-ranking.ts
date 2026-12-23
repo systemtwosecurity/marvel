@@ -250,7 +250,7 @@ function stem(word: string): string {
  *
  * Both SIDES of the comparison must use this. Splitting the lesson corpus but
  * not the query would leave `OrderCacheClient` in a prompt unable to reach the
- * `redis` it was split into on the other side — the exact miss the split exists
+ * `order` it was split into on the other side — the exact miss the split exists
  * to close, reintroduced by asymmetry.
  */
 function searchKeywords(text: string): Set<string> {
@@ -472,10 +472,10 @@ interface SurfaceFilter {
   job?: string;
 }
 
-/** The requested IDs, upper-cased so `pattern-a` finds a lesson keyed `PATTERN-A`. */
+/** The requested IDs. A repository chooses their form, so they are compared without case. */
 function surfaceFilterFrom(options: SearchOptions): SurfaceFilter | undefined {
-  const pattern = options.surfacePattern?.trim().toUpperCase() || undefined;
-  const job = options.job?.trim().toUpperCase() || undefined;
+  const pattern = options.surfacePattern?.trim() || undefined;
+  const job = options.job?.trim() || undefined;
   return pattern || job ? { pattern, job } : undefined;
 }
 
@@ -500,8 +500,8 @@ function surfaceKeys(lesson: Lesson): { patterns: string[]; jobs: string[] } {
 function keyedIds(lesson: Lesson, filter: SurfaceFilter): string[] {
   const keys = surfaceKeys(lesson);
   const out: string[] = [];
-  if (filter.pattern && keys.patterns.includes(filter.pattern)) out.push(filter.pattern);
-  if (filter.job && keys.jobs.includes(filter.job)) out.push(filter.job);
+  const keyed = (ids: string[], wanted: string | undefined) => ids.find((id) => id.toLowerCase() === wanted?.toLowerCase());
+  out.push(...[keyed(keys.patterns, filter.pattern), keyed(keys.jobs, filter.job)].filter((id) => id !== undefined));
   return out;
 }
 

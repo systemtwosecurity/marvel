@@ -143,6 +143,13 @@ describe("evaluateMcpToolFast — rule files", () => {
     expect(["peek", "burn", "melt", "other"].map((tool) => decide(`mcp__shop__${tool}`))).toEqual(["allow", "deny", "deny", null]);
   });
 
+  it("takes back the part of an allow its `unless` names", () => {
+    write(engine, "mcp-allowlist.json", [{ ...rule("a", "^mcp__shop__get_"), unless: ["secret"] }]);
+
+    expect(decide("mcp__shop__get_order")).toBe("allow");
+    expect(decide("mcp__shop__get_secret")).toBeNull();
+  });
+
   it("drops a rule that is not text and keeps the others", () => {
     write(engine, "mcp-denylist.json", [null, rule("n", 7), rule("d", "^mcp__shop__burn$")]);
 

@@ -2,6 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isAgentEvaluatorEnabled } from './agent-evaluator';
+import { DEFAULT_REPO_CONFIG, verifyConfigProblem } from '../repo/config';
+import { gateFileProblems } from './external-rules';
 import { persistToken } from './oauth-token';
 import { loadLocalConfig, runWithRequestHints } from './paths';
 
@@ -22,6 +24,38 @@ beforeEach(() => {
   }
 });
 afterEach(() => [engine, foreign].forEach((root) => fs.rmSync(root, { recursive: true, force: true })));
+
+describe('a settings file of the engine that cannot be used', () => {
+  const problems = () => gateFileProblems({ hookType: 'test' }).filter((problem) => !problem.includes('denylist.json is missing'));
+  const repoFile = () => path.join(engine, 'marvel', 'repo.json');
+
+  it('is named where a person reads, for each file, and never quotes local.json', () => {
+    fs.writeFileSync(path.join(engine, 'marvel', 'security', 'local.json'), `{"claudeCodeOAuth":{"token":"${token}"},}`);
+    settings(engine, 'mcp-denylist.json', { rules: {} });
+    fs.writeFileSync(repoFile(), JSON.stringify({ ...DEFAULT_REPO_CONFIG, verify: { commands: [{ name: 'test', command: 'npm test' }] } }));
+
+    expect(problems()).toEqual([
+      expect.stringContaining('mcp-denylist.json has no `rules` list'),
+      expect.stringMatching(/local\.json cannot be read as JSON$/),
+      expect.stringContaining('repo.json: verify.commands[0] is not valid; leaving it out'),
+    ]);
+    expect(verifyConfigProblem()).toContain('verify.commands[0]');
+  });
+
+  it('is no problem when repo.json only lacks a newer setting', () => {
+    const { telemetry: _telemetry, ...older } = DEFAULT_REPO_CONFIG;
+    fs.writeFileSync(repoFile(), JSON.stringify(older));
+
+    expect(problems()).toEqual([]);
+    expect(verifyConfigProblem()).toBeNull();
+  });
+
+  it('keeps verify from passing when repo.json cannot be read at all', () => {
+    fs.writeFileSync(repoFile(), '{,}');
+
+    expect(verifyConfigProblem()).toContain('repo.json could not be read');
+  });
+});
 
 describe('a command run in a repository that is not the engine\'s own', () => {
   const inForeign = <T>(run: () => T): T => runWithRequestHints({ cwd: foreign }, run);

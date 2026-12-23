@@ -49,6 +49,14 @@ function repo() {
   return { root, git, write, commit, refs, remove: (file: string) => rmSync(join(root, file)) };
 }
 
+describe('a base git would read as an option', () => {
+  it('is refused', () => {
+    const { refs } = repo();
+
+    expect(() => refs('--base', '--output=x')).toThrow('is not a git ref or range');
+  });
+});
+
 describe('check refs against a change', () => {
   it('fails a reference the change writes into an instruction file, with its file and line', () => {
     const { write, refs } = repo();

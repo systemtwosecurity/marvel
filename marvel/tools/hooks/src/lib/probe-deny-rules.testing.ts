@@ -4,7 +4,9 @@ import type { ExternalRule } from '../types/implicit-marvel';
 
 /**
  * Deny rules for the gate specs: two that match executed commands, and one for each id the engine treats in a way of
- * its own: `deny-npx`, which it reads in every segment, and the style rules. The parser cases use `deny-probe-reset` as the rule a hidden command must still reach.
+ * its own: `deny-npx`, which it reads in every segment, and the style rules, whose reasons name the tool because the
+ * rewrite acts only on a tool the reason names. The parser cases use `deny-probe-reset` as the rule a hidden command
+ * must still reach.
  */
 export const PROBE_DENY_RULES: ExternalRule[] = [
   {
@@ -23,10 +25,10 @@ export const PROBE_DENY_RULES: ExternalRule[] = [
     reason: 'Probe: a delete with a target',
   },
   { id: 'deny-npx', type: 'prefix', pattern: 'npx ', reason: 'Probe: read in every segment' },
-  { id: 'deny-npm-install', type: 'regex', pattern: String.raw`^npm\s+(install|i|add|ci)\b`, reason: 'Probe: style' },
-  { id: 'deny-yarn', type: 'regex', pattern: String.raw`^yarn\s+(install|add)\b`, reason: 'Probe: style' },
-  { id: 'deny-python-direct', type: 'regex', pattern: String.raw`^python3?\s`, reason: 'Probe: style' },
-  { id: 'deny-pip-direct', type: 'regex', pattern: String.raw`^pip3?\s`, reason: 'Probe: style' },
+  { id: 'deny-npm-install', type: 'regex', pattern: String.raw`^npm\s+(install|i|add|ci)\b`, reason: 'Probe: style, use pnpm' },
+  { id: 'deny-yarn', type: 'regex', pattern: String.raw`^yarn\s+(install|add)\b`, reason: 'Probe: style, use pnpm' },
+  { id: 'deny-python-direct', type: 'regex', pattern: String.raw`^python3?\s`, reason: 'Probe: style, use uv' },
+  { id: 'deny-pip-direct', type: 'regex', pattern: String.raw`^pip3?\s`, reason: 'Probe: style, use uv' },
 ];
 
 /** Writes the probe rules as the `denylist.json` of a fixture project. */

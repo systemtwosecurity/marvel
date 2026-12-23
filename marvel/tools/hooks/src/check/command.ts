@@ -106,7 +106,7 @@ function refsCheck(root: string, mode: ChangeMode | null, options: CheckOptions)
   const warnings = renderSections(split(false));
   const scope =
     change === null
-      ? 'There is no change to blame here (on main, or with no base found), so these only warn:'
+      ? 'There is no change to blame here (on the base branch, or with no base found), so these only warn:'
       : `This change (from ${change.base}) did not cause these, so they only warn:`;
   const output = [...failures, ...(warnings.length > 0 ? [`${scope}\n\n${warnings.join('\n')}`] : [])];
   return { output: output.join('\n'), ok: failures.length === 0 };

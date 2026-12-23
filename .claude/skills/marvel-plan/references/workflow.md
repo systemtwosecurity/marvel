@@ -56,9 +56,8 @@ goes on without asking the user, unless it was started with `autonomy=plan`: the
    - **Constraints**: the binding ADR ids and lessons, and what is excluded.
    - **Required skills**: the domain skills the work needs, and `marvel-tdd` when tests come first.
    - **Test-first list**: the meaningful tests to write before the code.
-   - **Verification**: what the verify stage needs beyond the verify command, which already lints the changed files and
-     runs typecheck and the selected tests for each project owning one: a project to add by name, and any check it does not run, such as a build, a
-     browser run or an end-to-end run.
+   - **Verification**: what the verify stage needs beyond the checks the verify command chooses for the change: a check
+     to add by name, and any check it does not run, such as a build, a browser run or an end-to-end run.
 
    Present the plan once to its approver.
 6. Keep the plan in the ticket. Before writing a plan or proposal file into the repository, stop and ask for a reason

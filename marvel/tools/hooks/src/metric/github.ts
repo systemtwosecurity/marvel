@@ -9,7 +9,7 @@ import {
   type PullDetail,
   type VerdictCheck,
 } from './fix-rounds';
-import { repoConfig } from '../repo/config';
+import { repoConfig, reviewBotLogin } from '../repo/config';
 
 export type GhExec = (args: string[], stdin?: string) => string;
 
@@ -64,8 +64,6 @@ interface RawPull {
   };
 }
 
-// A check posted with a workflow's GITHUB_TOKEN belongs to this app; another app's check of that name is not the bot's.
-const VERDICT_APP_SLUG = 'github-actions';
 const VERDICT_COMMIT_FIELDS = `... on Commit{oid
   checkSuites(first:100){nodes{app{slug} checkRuns(first:10,filterBy:{checkName:$check}){nodes{completedAt summary}}}}}`;
 
@@ -322,7 +320,7 @@ export function createGhSource(exec: GhExec = runGh, retryDelayMs = RETRY_DELAY_
         Object.values(data.repository).flatMap((commit): [string, VerdictCheck][] => {
           if (!commit?.oid) return [];
           const latest = (commit.checkSuites?.nodes ?? [])
-            .filter((suite) => suite.app?.slug === VERDICT_APP_SLUG)
+            .filter((suite) => suite.app?.slug === reviewBotLogin(repoConfig().reviewBot).replace('[bot]', ''))
             .flatMap((suite) => suite.checkRuns.nodes)
             .toSorted((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))
             .map((checkRun) => parseVerdictSummary(checkRun.summary))

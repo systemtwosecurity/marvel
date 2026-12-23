@@ -122,7 +122,7 @@ async enablePlugin(pluginId: string) {
 
 ## Required Output Format
 
-Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. The aggregator extracts these blocks during `/marvel-review`. `principle` is permitted as an additional taxonomic field; map "recommendation" content into `suggested_fix`.
+Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. `/marvel-review` reads your findings from these blocks. `principle` is permitted as an additional taxonomic field; map "recommendation" content into `suggested_fix`.
 
 ```findings
 [

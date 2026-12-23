@@ -87,7 +87,7 @@ exhaustive coverage; test count is not a deliverable.
 
 ## Required Output Format
 
-Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. The aggregator extracts these blocks during `/marvel-review`. The test/production file pair is encoded in `code_flow` (MOCK → ACCESS → CRASH steps) — no separate `testFile`/`productionFile` fields. `code_flow.line` must be ≥1, so synthetic "runtime" steps should anchor to the line where the crash surfaces, not 0.
+Emit findings inside a fenced ` ```findings ` block. Each entry must conform to `marvel/tools/code-review/src/types/findings-schema.json`. Required fields: `reviewer`, `severity` (lowercase: `critical`/`high`/`medium`/`low`), `location` (object), `title` (≤120 chars), `description`. `/marvel-review` reads your findings from these blocks. The test/production file pair is encoded in `code_flow` (MOCK → ACCESS → CRASH steps) — no separate `testFile`/`productionFile` fields. `code_flow.line` must be ≥1, so synthetic "runtime" steps should anchor to the line where the crash surfaces, not 0.
 
 ```findings
 [

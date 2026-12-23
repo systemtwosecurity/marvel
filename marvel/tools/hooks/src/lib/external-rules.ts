@@ -8,7 +8,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ExternalRule } from '../types/implicit-marvel';
-import { MAX_FILE_PATTERN_CHARS, repoConfig } from '../repo/config';
+import { isPattern, MAX_FILE_PATTERN_CHARS, repoConfig, repoConfigProblems } from '../repo/config';
 import { engineMarvelDir } from '../repo/engine-dir';
 import {
   AnsiCQuotedScriptError,
@@ -159,9 +159,6 @@ const DEFAULT_ALLOW_RULES: ExternalRule[] = [
     reason: 'MARVEL hooks CLI',
   },
 ];
-
-// Built-in patterns are reviewed code, so the length guard for patterns loaded from files skips them.
-const BUILT_IN_ALLOW_PATTERNS = new Set(DEFAULT_ALLOW_RULES.map((r) => r.pattern));
 
 // A recursive flag word: `-` and letters, one of them `letter`. The lookahead finds the letter in
 // one pass, where `-[a-zA-Z]*r[a-zA-Z]*` backtracks over a long word once per letter. Every rule
@@ -427,7 +424,7 @@ const DEFAULT_DENY_RULES: ExternalRule[] = [
   //     may sit between `git` and `push`), so
   //     `git commit -m "push --force to main"` and `git stash push -f` never
   //     match.
-  //   - main/master must be a whole ref token — preceded by whitespace, `:`
+  //   - main, master or `baseBranch` must be a whole ref token — preceded by whitespace, `:`
   //     (HEAD:main), `+` or `refs/heads/`, and followed by whitespace/end —
   //     so feature branches like feat/main-menu, fix-main, main-ui stay
   //     allowed (rebase workflows force-push those routinely).
@@ -439,19 +436,19 @@ const DEFAULT_DENY_RULES: ExternalRule[] = [
     id: 'deny-force-push-main-flag-first',
     type: 'force-push-main',
     pattern: 'flag-first',
-    reason: 'Force-push to main/master rewrites shared history',
+    reason: 'Force-push to main/master or the base branch rewrites shared history',
   },
   {
     id: 'deny-force-push-main-ref-first',
     type: 'force-push-main',
     pattern: 'ref-first',
-    reason: 'Force-push to main/master rewrites shared history',
+    reason: 'Force-push to main/master or the base branch rewrites shared history',
   },
   {
     id: 'deny-force-push-main-plus-refspec',
     type: 'force-push-main',
     pattern: 'plus-refspec',
-    reason: 'Force-push (+refspec) to main/master rewrites shared history',
+    reason: 'Force-push (+refspec) to main/master or the base branch rewrites shared history',
   },
 ];
 
@@ -467,14 +464,6 @@ function warnOnce(message: string, context: LogContext): void {
   logWarn(message, context);
 }
 
-function isRegExp(pattern: string): boolean {
-  try {
-    return Boolean(new RegExp(pattern));
-  } catch {
-    return false;
-  }
-}
-
 /** Why the gate cannot use a rule from a file, or null. */
 function ruleProblem(rule: Partial<ExternalRule> | null): string | null {
   const fields: unknown[] = [rule?.id, rule?.type, rule?.pattern, rule?.reason];
@@ -486,60 +475,94 @@ function ruleProblem(rule: Partial<ExternalRule> | null): string | null {
   if (rule.pattern.length > MAX_FILE_PATTERN_CHARS) {
     return `The pattern of rule ${rule.id} is over ${MAX_FILE_PATTERN_CHARS} characters`;
   }
-  return isRegExp(rule.pattern) ? null : `The pattern of rule ${rule.id} is not a regular expression`;
+  return isPattern(rule.pattern) ? null : `The pattern of rule ${rule.id} is not a regular expression`;
 }
 
-/** The rules the gate can use. Each of the others is named in the hook log. */
-export function usableRules(
+/** The rules the gate can use. `problem` names the others, which the hook log also explains. */
+function usableRules(
   listed: unknown[],
   filePath: string,
   context: LogContext,
 ): { rules: ExternalRule[]; problem: string | null } {
-  const rules = (listed as (ExternalRule | null)[]).filter((rule): rule is ExternalRule => {
+  const unusable: string[] = [];
+  const rules = (listed as (ExternalRule | null)[]).filter((rule, index): rule is ExternalRule => {
     const problem = ruleProblem(rule);
-    if (problem) warnOnce(`${problem} (${filePath})`, context);
-    return problem === null;
+    if (problem === null) return true;
+    warnOnce(`${problem} (${filePath})`, context);
+    unusable.push(typeof rule?.id === 'string' && rule.id !== '' ? rule.id : `rule ${index + 1}`);
+    return false;
   });
-  return { rules, problem: rules.length === 0 ? 'has no usable rule' : null };
+  if (rules.length === 0 && listed.length > 0) return { rules, problem: 'has no usable rule' };
+  return { rules, problem: unusable.length === 0 ? null : `has rules the gate cannot use, which are off: ${unusable.join(', ')}` };
 }
 
-/** The usable rules of a rule file. `problem` says why there are none, or is null for a file that is not there. */
+/**
+ * The usable rules of a rule file. `problem` says why some or all are not in force, or is null, also for a file that is
+ * not there.
+ */
 function readRuleFile(
   filePath: string,
   context: LogContext,
-  key = 'rules',
+  key: 'rules' | 'allowRules' | 'denyRules' = 'rules',
 ): { rules: ExternalRule[]; problem: string | null } {
   if (!fs.existsSync(filePath)) return { rules: [], problem: null };
+  // local.json may leave its lists out, and it can hold a token, which the text of a parse error would quote.
+  const local = key !== 'rules';
   let parsed: Record<string, unknown> | null;
   try {
     parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as Record<string, unknown> | null;
   } catch (error) {
+    if (local) return { rules: [], problem: 'cannot be read as JSON' };
     return { rules: [], problem: `cannot be read (${error instanceof Error ? error.message : String(error)})` };
   }
   const listed = parsed?.[key];
+  if (local && listed === undefined) return { rules: [], problem: null };
   if (!Array.isArray(listed)) return { rules: [], problem: `has no \`${key}\` list` };
   return usableRules(listed, filePath, context);
 }
 
-function loadRulesFromFile(filePath: string, context: LogContext): ExternalRule[] {
-  const { rules, problem } = readRuleFile(filePath, context);
-  if (problem) warnOnce(`Rule file ${filePath} ${problem}; only the built-in rules apply`, context);
+/** The usable rules of a file. A problem with it goes to the hook log. */
+export function loadRulesFromFile(
+  filePath: string,
+  context: LogContext,
+  key: 'rules' | 'allowRules' | 'denyRules' = 'rules',
+): ExternalRule[] {
+  const { rules, problem } = readRuleFile(filePath, context, key);
+  if (problem) warnOnce(`Rule file ${filePath} ${problem}`, context);
   return rules;
 }
 
-/** `allowRules` or `denyRules` of a person's own marvel/security/local.json, which need not have either. */
-function loadLocalRules(securityDir: string, key: 'allowRules' | 'denyRules', context: LogContext): ExternalRule[] {
-  return readRuleFile(path.join(securityDir, 'local.json'), context, key).rules;
+/** What is wrong with the engine's own deny list, or null. Without the list, only the built-in deny rules hold. */
+function denyListProblem(context: LogContext, securityDir: string): string | null {
+  const file = path.join(securityDir, 'denylist.json');
+  if (!fs.existsSync(file)) return `${file} is missing: this repository's own deny rules are off, and only the built-in ones hold`;
+  const { rules, problem } = readRuleFile(file, context);
+  if (problem === null) return null;
+  return rules.length > 0 ? `${file} ${problem}` : `${file} ${problem}: this repository's own deny rules are off, and only the built-in ones hold`;
 }
 
-const denyListOf = (marvelDir: string): string => path.join(marvelDir, 'security', 'denylist.json');
-
-/** What is wrong with the engine's own deny list, or null. Without the list, only the built-in deny rules hold. */
-export function denyListProblem(context: LogContext, marvelDir = engineMarvelDir()): string | null {
-  if (marvelDir === null) return null;
-  const file = denyListOf(marvelDir);
-  const problem = fs.existsSync(file) ? readRuleFile(file, context).problem : 'is missing';
-  return problem && `${file} ${problem}: this repository's own deny rules are off, and only the built-in ones hold`;
+/**
+ * Each rule or settings file of the engine's checkout that is not fully in force, for the places a person reads: session
+ * start, `marvel query health` and the status report.
+ */
+export function gateFileProblems(context: LogContext, marvelDir = engineMarvelDir()): string[] {
+  if (marvelDir === null) return [];
+  const securityDir = path.join(marvelDir, 'security');
+  const problemOf = (name: string, key?: 'allowRules' | 'denyRules'): string | null => {
+    const file = path.join(securityDir, name);
+    const { problem } = readRuleFile(file, context, key);
+    return problem && `${file} ${problem}`;
+  };
+  const problems = [
+    denyListProblem(context, securityDir),
+    problemOf('allowlist.json'),
+    problemOf('mcp-allowlist.json'),
+    problemOf('mcp-denylist.json'),
+    problemOf('local.json', 'allowRules'),
+    problemOf('local.json', 'denyRules'),
+    ...repoConfigProblems(),
+  ];
+  return [...new Set(problems.filter((problem): problem is string => problem !== null))];
 }
 
 /** `export` and assignment of a literal to a harmless variable. The names come from `benignVariables`. */
@@ -603,7 +626,7 @@ export function loadAllowRules(context: LogContext, marvelDir = engineMarvelDir(
   });
   return withBuiltIn(
     builtIn,
-    [listed, configured, loadLocalRules(securityDir, 'allowRules', context)],
+    [listed, configured, loadRulesFromFile(path.join(securityDir, 'local.json'), context, 'allowRules')],
     (rule) => rule.id,
   );
 }
@@ -614,17 +637,18 @@ export function loadAllowRules(context: LogContext, marvelDir = engineMarvelDir(
  * on, and a deny rule can only add.
  */
 export function loadDenyRules(context: LogContext, marvelDir = engineMarvelDir()): ExternalRule[] {
-  const problem = denyListProblem(context, marvelDir);
-  if (problem) warnOnce(problem, context);
-  const sessionList = path.join(getSecurityDir(), 'denylist.json');
-  const engineList = marvelDir === null ? sessionList : denyListOf(marvelDir);
+  const engineDir = marvelDir === null ? [] : [path.join(marvelDir, 'security')];
+  for (const dir of engineDir) {
+    const problem = denyListProblem(context, dir);
+    if (problem) warnOnce(problem, context);
+  }
+  // The two are one directory in the usual case, which is then read once.
+  const securityDirs = [...new Set([...engineDir, getSecurityDir()])];
   return withBuiltIn(
     DEFAULT_DENY_RULES,
     [
-      readRuleFile(engineList, context).rules,
-      loadRulesFromFile(sessionList, context),
-      ...(marvelDir === null ? [] : [loadLocalRules(path.join(marvelDir, 'security'), 'denyRules', context)]),
-      loadLocalRules(getSecurityDir(), 'denyRules', context),
+      ...securityDirs.map((dir) => loadRulesFromFile(path.join(dir, 'denylist.json'), context)),
+      ...securityDirs.map((dir) => loadRulesFromFile(path.join(dir, 'local.json'), context, 'denyRules')),
     ],
     // The same id with another pattern is an older or newer version of the rule, and both deny.
     (rule) => JSON.stringify([rule.id, rule.type, rule.pattern]),
@@ -642,10 +666,13 @@ export function joinRuleWords(words: readonly string[]): string {
     .join(' ');
 }
 
-function takesBackAllow(command: string, unless: readonly string[]): boolean {
-  let texts: string[];
+/** Tried on each command the rule covers, so the `$` of a later `| jq` program takes nothing back; on the line if none is. */
+function takesBackAllow(command: string, rule: ExternalRule, unless: readonly string[]): boolean {
+  let texts: readonly string[];
   try {
-    texts = [command, ...getExecutedCommands(command)];
+    const executed = getExecutedCommands(command);
+    const covered = executed.filter((text) => matchesPattern(text, rule, 'allow', false));
+    texts = executed.length > 1 && covered.length > 0 ? covered : [command, ...executed];
   } catch {
     return true;
   }
@@ -664,7 +691,12 @@ function takesBackAllow(command: string, unless: readonly string[]): boolean {
  * Check if a command matches a single rule. With `atStart`, a `contains` or `regex` rule must match
  * from the first character, as a `prefix` rule does.
  */
-function matchesRule(command: string, rule: ExternalRule, tier: 'allow' | 'deny' = 'allow', atStart = false): boolean {
+export function matchesRule(command: string, rule: ExternalRule, tier: 'allow' | 'deny' = 'allow', atStart = false): boolean {
+  if (!matchesPattern(command, rule, tier, atStart)) return false;
+  return !(rule.unless && tier === 'allow' && takesBackAllow(command.trim(), rule, rule.unless));
+}
+
+function matchesPattern(command: string, rule: ExternalRule, tier: 'allow' | 'deny', atStart: boolean): boolean {
   const trimmed = command.trim();
 
   switch (rule.type) {
@@ -691,10 +723,6 @@ function matchesRule(command: string, rule: ExternalRule, tier: 'allow' | 'deny'
     }
 
     case 'regex': {
-      // Guard against ReDoS from overly long patterns loaded from external files
-      if (rule.pattern.length > MAX_FILE_PATTERN_CHARS && !BUILT_IN_ALLOW_PATTERNS.has(rule.pattern)) {
-        return false;
-      }
       let regex: RegExp;
       try {
         regex = new RegExp(rule.pattern);
@@ -729,8 +757,7 @@ function matchesRule(command: string, rule: ExternalRule, tier: 'allow' | 'deny'
       // RangeError. Uncaught, the throw leaves the gate with no decision, which lets the command
       // run, so a deny rule counts it as a match and an allow rule as a miss.
       try {
-        const matches = executed.some((command) => (atStart ? regex.exec(command)?.index === 0 : regex.test(command)));
-        return matches && !(rule.unless && tier === 'allow' && takesBackAllow(trimmed, rule.unless));
+        return executed.some((command) => (atStart ? regex.exec(command)?.index === 0 : regex.test(command)));
       } catch {
         return tier === 'deny';
       }
@@ -860,17 +887,21 @@ export function matchesAllowlist(command: string, context: LogContext): External
   } catch {
     return null;
   }
-  // Read once a rule asks, and for the whole line: a `cd` in it decides what a relative path names.
+  // Read once a rule that matches asks, and for the whole line: a `cd` in it decides what a relative path names.
   let named: boolean | undefined;
   let atHome: boolean | undefined;
   const mayCover = (rule: ExternalRule): boolean =>
     !(rule.refuseProtectedPaths && (named ??= namesProtectedPath(command))) &&
     (!rule.engineCheckoutOnly || (atHome ??= runsInEngineCheckout(command, engineMarvelDir())));
-  const covering = rules.filter((rule) => commands.length > 0 && (!(rule.refuseProtectedPaths || rule.engineCheckoutOnly) || mayCover(rule)));
-  return commands.every((cmd) => coversCommand(cmd, covering, globWords)) ? matched : null;
+  return commands.every((cmd) => coversCommand(cmd, rules, globWords, mayCover)) ? matched : null;
 }
 
-function coversCommand(cmd: string, rules: ExternalRule[], globWords: ReadonlySet<string>): boolean {
+function coversCommand(
+  cmd: string,
+  rules: ExternalRule[],
+  globWords: ReadonlySet<string>,
+  mayCover: (rule: ExternalRule) => boolean,
+): boolean {
   // A reader left bare by a pipe or a redirection (`git diff | cat`) still matches a rule written
   // as `cat `.
   const bare = !cmd.includes(' ');
@@ -886,7 +917,8 @@ function coversCommand(cmd: string, rules: ExternalRule[], globWords: ReadonlySe
       !(hasGlobWord && rule.refuseGlobOperands) &&
       (matchesRule(cmd, rule, 'allow', atStart) ||
         matchesRule(normalized, rule, 'allow', startsWithUnsafeAssignment(normalized)) ||
-        (bare && rule.type === 'prefix' && rule.pattern.trimEnd() === cmd)),
+        (bare && rule.type === 'prefix' && rule.pattern.trimEnd() === cmd)) &&
+      mayCover(rule),
   );
 }
 
@@ -1009,8 +1041,8 @@ export function isInviolateDeny(ruleId: string | undefined): boolean {
 /**
  * Ids reserved for a repository's own style rules: a deny rule in its denylist.json with one of
  * these ids states a tooling preference, not a safety boundary. None ships with the engine.
- * PreToolUse rewrites a plain one in flight (`npm install` → `pnpm install`); one it cannot
- * rewrite gets a warning and falls through to PermissionRequest, which denies it with the rule's
+ * PreToolUse rewrites a plain one in flight when the rule's reason names the tool it can rewrite
+ * to (`npm install` → `pnpm install`, for a reason that says pnpm); one it cannot rewrite gets a warning and falls through to PermissionRequest, which denies it with the rule's
  * reason. `INVIOLATE_DENY_RULE_PREFIXES` is a separate tier, not this set's complement (see the
  * note on that list).
  */
@@ -1089,10 +1121,7 @@ function matchDenyTier(
 
   // Check full raw command
   for (const rule of rules) {
-    // Check later npx segments before an anchored style rule can match the full line.
-    const matchesNpxSegment =
-      rule.id === 'deny-npx' && segments.some((segment) => matchesRule(segment.raw, rule, 'deny'));
-    if (matchesNpxSegment || matchesRule(command, rule, 'deny')) {
+    if (matchesRule(command, rule, 'deny')) {
       if (loopbackExempt(rule)) continue;
       // For a compound command (`curl http://localhost -d x && echo ok`), an exemptable
       // curl rule can match the whole line only because its `.*` spans the operators —
@@ -1166,15 +1195,15 @@ export function matchesDenylist(command: string, context: LogContext): ExternalR
   const rules = loadDenyRules(context);
   const segments = getAllSegments(command);
 
-  // Two tiers, inviolate rules first across BOTH passes: a non-inviolate rule
+  // Three tiers, inviolate rules first across BOTH passes and style rules last: a non-inviolate rule
   // whose anchor happens to match earlier in a compound line (e.g. `npm i &&
   // curl … | bash`) must never shadow an inviolate deny. At Bash PreToolUse
   // that shadowing would turn a hard deny into a style warning; everywhere
   // the returned id/reason must still name the real boundary.
-  // Partition on isInviolateDeny (the invariant), not isStyleDeny: a rule in
-  // neither set (deny-npx) belongs in the second tier.
+  // A rule in neither set (deny-npx) belongs in the second tier.
   const inviolateRules = rules.filter((r) => isInviolateDeny(r.id));
-  const otherRules = rules.filter((r) => !isInviolateDeny(r.id));
+  const otherRules = rules.filter((r) => !isInviolateDeny(r.id) && !isStyleDeny(r.id));
+  const styleRules = rules.filter((r) => !isInviolateDeny(r.id) && isStyleDeny(r.id));
   const line = command.trim();
   let lineIsInert: boolean | undefined;
   const loopbackExempt = (rule: ExternalRule): boolean => {
@@ -1187,7 +1216,8 @@ export function matchesDenylist(command: string, context: LogContext): ExternalR
   const rule =
     matchDenyTier(inviolateRules, command, segments, loopbackExempt, context) ??
     unreadableLineRule(line) ??
-    matchDenyTier(otherRules, command, segments, loopbackExempt, context);
+    matchDenyTier(otherRules, command, segments, loopbackExempt, context) ??
+    matchDenyTier(styleRules, command, segments, loopbackExempt, context);
   if (rule === null || !LOOPBACK_EXEMPT_RULE_IDS.has(rule.id) || !runsOnlyLoopbackCurls(line)) return rule;
   return { ...rule, reason: `${rule.reason}${RUN_ALONE_HINT}` };
 }

@@ -12,8 +12,8 @@
  *     reuse, so it is slower than a persistent evaluator; the caller falls
  *     back to the deterministic answer when a call runs over budget.
  *
- * Recursion guard: spawns with MARVEL_SECURITY_EVAL=1 so the inner CLI's
- * own MARVEL hooks short-circuit to `allow` (see bash-security-gate.ts:131).
+ * Recursion guard: spawns with this process's token (recursion-token.ts) in
+ * MARVEL_SECURITY_EVAL, so the inner CLI's own MARVEL hooks short-circuit to `allow`.
  *
  * Failure mode: any error / non-zero exit / parse failure / timeout
  * returns `null`. Caller treats `null` as "LLM had no opinion" — same
@@ -99,8 +99,9 @@ export function evaluateBashCommandClaudeP(
           ? RACE_PROMPT_GENERIC
           : racePromptBash();
     const prompt = template
-      .replace('{command}', command)
-      .replace('{description}', description ?? 'No description');
+      // Functions, so a `$&` or `$'` in the text is not read as a replacement pattern.
+      .replace('{command}', () => command)
+      .replace('{description}', () => description ?? 'No description');
 
     const startedAt = Date.now();
     let resolved = false;

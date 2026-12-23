@@ -124,7 +124,7 @@ async function verify(
   try {
     base = git(root, ['merge-base', baseRef, 'HEAD']);
   } catch {
-    throw new VerifyError(`no merge base with ${baseRef}; fetch it and run again`);
+    throw new VerifyError(`no merge base with ${baseRef}; fetch it, or set baseBranch in marvel/repo.json, and run again`);
   }
   let tree: string;
   try {

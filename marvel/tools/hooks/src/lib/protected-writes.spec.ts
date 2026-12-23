@@ -51,13 +51,18 @@ describe('a redirection into a file that decides or runs something', () => {
     'echo id > marvel/tools/hooks/src/daemon.ts',
     'echo id > .mcp.json',
     'cd .git/hooks && echo id > pre-commit',
-    'cd .git && cd hooks && echo id > pre-commit',
-    'cd "$(git rev-parse --git-dir)" && echo id > config',
+    'cd .git ; cd hooks ; echo id > pre-commit',
+    'cd $X ; echo id > config',
+    'cd - ; echo id > repo.json',
+    'echo id <> marvel/repo.json',
+    'echo id 1<> marvel/repo.json',
+    'echo id > $TMPDIR/../../etc/hosts',
+    'echo id > "$TMPDIR/.."',
     'echo id > .claude/settings.json',
     'echo id > ~/.zshrc',
     'echo id > "$HOME/.zshrc"',
     'echo id > ${HOME}/.ssh/authorized_keys',
-    'cd && echo id > .zshrc',
+    'cd ; echo id > .zshrc',
     'cd ~ && echo id > .zshrc',
     'aws ec2 describe-instances > ~/.zshrc',
     'ls; echo id > .git/hooks/pre-commit; ls',
@@ -80,6 +85,8 @@ describe('a redirection into a file that decides or runs something', () => {
     'cat .git/HEAD',
     'ls .claude > listing.txt',
     'echo done > .claude/worktrees/agent-1/out.txt',
+    'cd src ; echo done > notes.md',
+    'cd $X ; echo done > /tmp/notes.md',
     'echo done > docs/marvel/repo.jsonl',
     'echo done > .gitignore',
     'echo done >! out.txt',
@@ -105,7 +112,7 @@ describe('a program that can write a file it is given', () => {
     'kubectl cluster-info dump --output-directory=marvel/security',
     'tsc --noEmit --generateTrace marvel/security',
     'cd marvel && uniq ../in.txt repo.json',
-    'cd "$(git rev-parse --git-dir)" && uniq a config',
+    'cd $X ; uniq a config',
     'pnpm exec esbuild a.ts --outfile=marvel/tools/hooks/dist/daemon.cjs',
   ])('is left to the permission prompt when it names a protected one: %s', (command) => {
     expect(allowed(command)).toBe(false);
@@ -117,6 +124,34 @@ describe('a program that can write a file it is given', () => {
       expect(allowed(command)).toBe(true);
     },
   );
+});
+
+describe('a line judged from where it runs', () => {
+  const from = (cwd: string, command: string) => runWithRequestHints({ cwd }, () => matchesAllowlist(command, ctx)) !== null;
+
+  it.each([
+    path.join(os.homedir(), '.codex', 'worktrees', 'ab', 'shop'),
+    path.join(os.homedir(), '.claude', 'worktrees', 'agent-1'),
+    '/work/shop/.claude/worktrees/agent-1',
+  ])('treats an agent worktree as any other checkout: %s', (cwd) => {
+    for (const command of ['echo x > out.txt', 'tree .', 'tree src', 'uv sync']) expect(from(cwd, command)).toBe(true);
+    expect(from(cwd, 'echo x > .claude/settings.json')).toBe(false);
+  });
+
+  it("does not read a program's own name as a path", () => {
+    expect(from('/work/shop/.claude/skills', 'tree')).toBe(true);
+    expect(from('/work/shop/.claude/skills', 'tree -o SKILL.md')).toBe(false);
+  });
+
+  it('follows a bounded number of directories, then leaves a relative target to the prompt', () => {
+    const line = 'pwd\n' + [...Array(40).keys()].map((n) => `cd ../p${n}\ngit status`).join('\n');
+    const startedAt = performance.now();
+
+    expect(from('/work/shop', line)).toBe(true);
+    expect(from('/work/shop', `${line}\necho x > /tmp/out.txt`)).toBe(true);
+    expect(from('/work/shop', `${line}\necho x > out.txt`)).toBe(false);
+    expect(performance.now() - startedAt).toBeLessThan(2_000);
+  });
 });
 
 describe("the engine's own command line", () => {

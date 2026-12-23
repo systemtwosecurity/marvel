@@ -7,6 +7,8 @@ tier: always
 tools: Read, Grep, Glob, Bash, mcp__marvel__marvel_search_lessons
 ---
 
+**This repository's specifics.** Before you start, read `marvel/conventions/README.md` and, when it exists, this agent's own file, `marvel/conventions/agents/<agent>.md` (`<agent>` is this agent's name). They name what this repository does differently. Where they differ from these instructions, follow them. With neither file, follow these instructions as written.
+
 # Learnings Researcher Review Agent
 
 **Agent Type:** Prior-Art Researcher

@@ -65,7 +65,7 @@ Usage:
   cli.cjs check lessons  # pack lessons that no delivery path puts in front of an agent
   cli.cjs check skills [--write]  # the skills manifest, frontmatter and the .agents/skills mirror; --write regenerates the mirror first
   cli.cjs usage skills [--days N] [--json]  # skill, slash command and tool use counts from your local Claude Code and Codex sessions (default 30 days)
-  cli.cjs verify [<project>...]  # lint the changed files, then typecheck and CI-selected tests for each project owning one, one task at a time
+  cli.cjs verify [<project>...]  # run this repository's checks for the change and record the result; verify --help lists what it takes
   cli.cjs verify --check-receipt <commit>  # whether that commit's tree has a verify receipt for every project owning a file it changes; always exits 0
   cli.cjs sync [--check] [--json]  # refresh adopted skills' upstream snapshots; --check changes nothing and exits 1 when one is behind
   cli.cjs lesson <id>  # one lesson's body, by the code that ends its situation trigger in the session context

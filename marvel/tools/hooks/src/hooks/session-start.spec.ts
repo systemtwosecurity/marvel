@@ -8,7 +8,7 @@ import * as path from "node:path";
 import type { SessionStartHookInput } from "../sdk-types";
 
 // Mock dependencies before importing the module under test
-jest.mock("../lib/external-rules", () => ({ denyListProblem: jest.fn().mockReturnValue(null) }));
+jest.mock("../lib/external-rules", () => ({ gateFileProblems: jest.fn().mockReturnValue([]) }));
 
 jest.mock("../platform/timeout", () => ({
   checkTimeoutCommand: jest.fn().mockReturnValue({ available: true }),
@@ -40,7 +40,7 @@ jest.mock("../lib/file-ops", () => ({
 }));
 
 import { handleSessionStart, marvelBuildIsStale } from "./session-start";
-import { denyListProblem } from "../lib/external-rules";
+import { gateFileProblems } from "../lib/external-rules";
 import { checkTimeoutCommand } from "../platform/timeout";
 import {
   validatePacks,
@@ -175,7 +175,7 @@ describe("handleSessionStart", () => {
   });
 
   it("tells the user when the deny list cannot be used", async () => {
-    jest.mocked(denyListProblem).mockReturnValueOnce("/work/marvel/security/denylist.json is missing");
+    jest.mocked(gateFileProblems).mockReturnValueOnce(["/work/marvel/security/denylist.json is missing"]);
 
     const { systemMessage } = await handleSessionStart(input);
 

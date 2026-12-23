@@ -29,14 +29,13 @@
  * `trustedMcpServers` of `marvel/repo.json` names.
  */
 
-import * as fs from 'fs';
 import * as path from 'path';
 import { repoConfig } from '../repo/config';
 import { engineMarvelDir } from '../repo/engine-dir';
-import type { ExternalRule, RuleFile } from '../types/implicit-marvel';
+import type { ExternalRule } from '../types/implicit-marvel';
 import type { LogContext } from './logger';
-import { logDebug, logWarn } from './logger';
-import { usableRules } from './external-rules';
+import { logDebug } from './logger';
+import { loadRulesFromFile, matchesRule } from './external-rules';
 import { getSecurityDir } from './paths';
 
 export type McpFastDecision = 'allow' | 'deny';
@@ -58,27 +57,13 @@ const SERVER_READ_RULES: Record<string, ExternalRule[]> = {
       reason: 'Linear MCP read verb',
     },
   ],
-  notion: [
-    {
-      id: 'mcp-allow-notion-reads',
-      type: 'regex',
-      pattern: '^mcp__notion__[a-z0-9-]+(-search|-get|-list|-retrieve|-view)$',
-      reason: 'Notion MCP read verb',
-    },
-  ],
   posthog: [
     {
-      id: 'mcp-allow-posthog-feature-flags-read',
+      id: 'mcp-allow-posthog-reads',
       type: 'regex',
       pattern:
-        '^mcp__posthog__(feature-flag-get-all|feature-flag-get-definition|feature-flags-(activity|status|dependent-flags|evaluation-reasons)-retrieve|feature-flags-copy-flags-create)$',
-      reason: 'PostHog feature-flag read APIs',
-    },
-    {
-      id: 'mcp-allow-posthog-experiment-stats',
-      type: 'regex',
-      pattern: '^mcp__posthog__experiment-(stats|results-get|timeseries-results)$',
-      reason: 'PostHog experiment read stats',
+        '^mcp__posthog__(feature-flag-get-definition|experiment-timeseries-results)$',
+      reason: 'PostHog read APIs',
     },
   ],
 };
@@ -95,12 +80,6 @@ function trustedServerRules(server: string): ExternalRule[] {
       type: 'regex',
       pattern: `^mcp__${server}__[a-z0-9_-]*?(-list|s-list|-get-all|-get|-retrieve|-search|-stats|-status|-info|-spec|-versions|-history|-volume|-count|-view|-show|-tree|-results-get|-evaluation-reasons-retrieve|-activity-retrieve|-activity-list|-tickets-list|-tickets-retrieve|-jobs|-logs-retrieve|-metrics-retrieve|-thread|-templates-list|-templates-retrieve|-openapi-spec|-materialization-status|-recurring-time-range)$`,
       reason: 'MCP read-only verb on a trusted server',
-    },
-    {
-      id: 'mcp-allow-docs-search',
-      type: 'regex',
-      pattern: `^mcp__${server}__docs?-search$`,
-      reason: 'Docs search on a trusted server (read-only)',
     },
     {
       id: 'mcp-allow-auth-flows',
@@ -174,37 +153,7 @@ function loadMcpRules(
   securityDirs: string[],
   context: LogContext,
 ): ExternalRule[] {
-  const files = [...new Set(securityDirs)].map((dir) => path.join(dir, filename)).filter((file) => fs.existsSync(file));
-  const added = files.flatMap((file) => {
-    try {
-      const { rules } = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<RuleFile>;
-      return Array.isArray(rules) ? usableRules(rules, file, context).rules : [];
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      logWarn(`Failed to load MCP rule file ${file}: ${msg}`, context);
-      return [];
-    }
-  });
-  return [...defaults, ...added];
-}
-
-function matchesMcp(toolName: string, rule: ExternalRule): boolean {
-  const trimmed = toolName.trim();
-  switch (rule.type) {
-    case 'prefix':
-      return trimmed.startsWith(rule.pattern);
-    case 'contains':
-      return trimmed.includes(rule.pattern);
-    case 'regex':
-      try {
-        if (rule.pattern.length > 500) return false;
-        return new RegExp(rule.pattern).test(trimmed);
-      } catch {
-        return false;
-      }
-    default:
-      return false;
-  }
+  return [...defaults, ...[...new Set(securityDirs)].flatMap((dir) => loadRulesFromFile(path.join(dir, filename), context))];
 }
 
 /**
@@ -224,7 +173,7 @@ export function evaluateMcpToolFast(toolName: string, context: LogContext): McpF
     context,
   );
   for (const rule of denyRules) {
-    if (matchesMcp(toolName, rule)) {
+    if (matchesRule(toolName, rule, 'deny')) {
       logDebug(`MCP denylist match: ${rule.id} on ${toolName}`, context);
       return {
         decision: 'deny',
@@ -243,7 +192,7 @@ export function evaluateMcpToolFast(toolName: string, context: LogContext): McpF
     context,
   );
   for (const rule of allowRules) {
-    if (matchesMcp(toolName, rule)) {
+    if (matchesRule(toolName, rule)) {
       logDebug(`MCP allowlist match: ${rule.id} on ${toolName}`, context);
       return {
         decision: 'allow',

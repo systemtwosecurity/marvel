@@ -137,7 +137,8 @@ export function findDanglingRefs(repo: RepoSnapshot, options: DanglingRefOptions
         return (
           repo.files.has(`.claude/skills/${ref.name}/SKILL.md`) ||
           commands.has(ref.name) ||
-          routes.has(ref.name)
+          routes.has(ref.name) ||
+          (!repo.exhaustiveSkills && repo.files.has(`.claude/commands/${ref.name}.md`))
         );
       case 'agent':
         return repo.files.has(`.claude/agents/${ref.name}.md`) || agentTypes.has(ref.name);

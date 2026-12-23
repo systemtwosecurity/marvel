@@ -209,8 +209,8 @@ rules for MARVEL's own command line apply only in the checkout the engine runs f
 
 No allow rule covers a command that redirects output into a protected file: `marvel/repo.json`, `marvel/security/`, the
 engine's `scripts/`, `dist/` and `src/`, `.mcp.json`, a git directory, `.claude/` or a dotfile of the home directory. A rule
-marked `refuseProtectedPaths`, for a program that can write a file it is given, does not cover a command that names one of
-them at all. Other programs that write files, such as test runners and package scripts, are not checked for this.
+marked `refuseProtectedPaths`, for a program that can write a file it is given, does not cover a line that names one of them
+in any of its commands. Other programs that write files, such as test runners and package scripts, are not checked for this.
 
 It holds what the engine needs to know about the repository it runs in: the base branch, command warnings,
 edit checks, verify commands, pack routing, review tables and telemetry. `src/repo/config.ts` documents each setting. A

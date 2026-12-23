@@ -85,7 +85,7 @@ const STRUCTURAL_PATH =
 const SECURITY_PATH =
   /(^|\/)(?:auth|guards?|permissions?|secrets?|crypto|tokens?|jwt|middleware)(?:$|[/.-])/i;
 const GATE_PATH =
-  /^\.github\/workflows\/|^\.claude\/settings\.json$|^marvel\/security\/|^marvel\/(?:.*\/)?repo\.json$|^marvel\/tools\/hooks\/(?:src\/(?:repo\/|verify\/command(?:s-planner)?\.ts|lib\/(?:paths|settings-nudge|protected-writes|style-rewrite|curl-target|mcp-gate|external-rules|force-push-main|command-parser|bash-security-gate|agent-evaluator|security-llm|daemon-request|read-stdin|llm-race-gate)\.ts|hooks\/(?:permission-request|pre-tool-use|post-tool-use|registry)\.ts|(?:daemon|cli|codex-adapter)\.ts|scripts\/)|scripts\/[^/]+$)/;
+  /^\.github\/workflows\/|^\.claude\/settings\.json$|^marvel\/security\/|^marvel\/(?:.*\/)?repo\.json$|^marvel\/tools\/hooks\/(?:src\/(?:repo\/|verify\/command(?:s-planner)?\.ts|lib\/(?:paths|settings-nudge|protected-writes|style-rewrite|curl-target|mcp-gate|external-rules|force-push-main|command-parser|bash-security-gate|agent-evaluator|security-llm|daemon-request|read-stdin|llm-race-gate|recursion-token|evaluation-schemas|eval-sdk-client|eval-pipe-client)\.ts|hooks\/(?:permission-request|pre-tool-use|post-tool-use|registry)\.ts|(?:daemon|cli|codex-adapter)\.ts|scripts\/)|scripts\/[^/]+$)/;
 
 /** Whether the path matches the built-in pattern or one `marvel/repo.json` adds. */
 function isPathOf(builtIn: RegExp, added: readonly string[], file: string): boolean {
@@ -94,9 +94,10 @@ function isPathOf(builtIn: RegExp, added: readonly string[], file: string): bool
 
 function projectOwner(file: string): string | undefined {
   for (const projectRoot of repoConfig().review.projectRoots) {
-    const depth = projectRoot.split('/').length;
+    const parts = projectRoot.split('/').filter(Boolean);
+    const depth = parts.length;
     const segments = file.split('/');
-    const inRoot = projectRoot.split('/').every((part, index) => part === '*' || part === segments[index]);
+    const inRoot = parts.every((part, index) => part === '*' || part === segments[index]);
     // A file directly in the root belongs to no project.
     if (inRoot && segments.length > depth + 1) return segments.slice(0, depth + 1).join('/');
   }

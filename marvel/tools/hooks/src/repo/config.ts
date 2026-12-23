@@ -32,7 +32,10 @@ export interface VerifyCommand {
   /** What `verify <name>` takes: letters, digits and `_ @ . / -`. */
   name: string;
   command: string[];
-  /** Globs of the files the command covers. Without them it runs on every verify. */
+  /**
+   * Globs of the files the command covers. Without them it runs on every verify. A glob matches the whole path from the
+   * repository root: `*` and `?` stay within one directory, `**` crosses directories, `{a,b}` is either.
+   */
   files?: string[];
   /** Append the changed files that match `files` to the command. */
   appendFiles?: boolean;
@@ -62,6 +65,8 @@ export interface TrackerTools {
 
 /** What identifies the output of the bot that reviews pull requests. A marker is the name in `<!-- name -->`. */
 export interface ReviewBotConfig {
+  /** Posts the bot's comments and its verdict check. Without it, GitHub Actions does (`github-actions[bot]`). */
+  login?: string;
   /** Opens the comment that holds the findings, the verdict and the advisories. */
   summaryMarker: string;
   /** Comments, beside the summary, that carry findings. */
@@ -88,6 +93,8 @@ export interface ReviewBotConfig {
   verdictCheck: string;
   verdictKey: string;
 }
+
+export const reviewBotLogin = (bot: ReviewBotConfig | null): string => bot?.login ?? 'github-actions[bot]';
 
 export interface CiConfig {
   workflowFile: string;
@@ -146,10 +153,10 @@ export interface RepoConfig {
   editChecks: Record<string, EditCheck>;
   /**
    * Source paths that hold a `coverage` directory and may be edited all the same. A first capture group is the path
-   * below that directory, which must not hold another one.
+   * below that directory, which must not hold another one. Only Codex edits are held back from such a directory.
    */
   editableCoveragePaths: string[];
-  /** Path prefixes whose files must not import from other prefixes. */
+  /** Path prefixes whose files must not import from other prefixes, for a caller that gives the check the new text. */
   importBoundaries: { from: string; cannotImportFrom: string[] }[];
   /** Top-level directories recognised when a Codex prompt names a file. */
   promptPathRoots: string[];
@@ -207,7 +214,7 @@ export interface RepoConfig {
   telemetry: TelemetryConfig | null;
 }
 
-/** The longest pattern the Bash gate reads from a file, against backtracking. */
+/** The longest pattern the gate reads from a file. It bounds the size of a pattern, not how much one can backtrack. */
 export const MAX_FILE_PATTERN_CHARS = 500;
 
 export const REPO_CONFIG_FILE = 'marvel/repo.json';
@@ -279,23 +286,27 @@ type Check = (value: unknown) => boolean;
 interface EntryCheck {
   entries: 'list' | 'map';
   check: Check;
+  /** For a map whose keys are looked up in one form. */
+  key?: RegExp;
 }
 interface CheckGroup {
   [key: string]: Check | EntryCheck | CheckGroup;
 }
 const isEntryCheck = (check: EntryCheck | CheckGroup): check is EntryCheck => typeof check.entries === 'string';
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-const text: Check = (value) => typeof value === 'string' && value !== '';
-const pattern: Check = (value) => {
-  if (!text(value)) return false;
+/** Whether the text compiles as a pattern. */
+export function isPattern(source: string): boolean {
   try {
-    return Boolean(new RegExp(value as string));
+    return Boolean(new RegExp(source));
   } catch {
     return false;
   }
-};
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const text: Check = (value) => typeof value === 'string' && value !== '';
+const pattern: Check = (value) => text(value) && isPattern(value as string);
 const commandName: Check = (value) => typeof value === 'string' && /^[@\w][\w@./-]*$/.test(value);
 /** Whether a `|` outside every group and class gives the pattern a second branch, which its `^` does not anchor. */
 function hasTopLevelAlternative(source: string): boolean {
@@ -329,7 +340,7 @@ const recordOf =
   (value) =>
     isObject(value) && Object.values(value).every(check);
 const eachOf = (check: Check): EntryCheck => ({ entries: 'list', check });
-const eachIn = (check: Check): EntryCheck => ({ entries: 'map', check });
+const eachIn = (check: Check, key?: RegExp): EntryCheck => ({ entries: 'map', check, key });
 const shape =
   (fields: Record<string, Check>): Check =>
   (value) =>
@@ -405,10 +416,11 @@ const CHECKS = {
       typecheckRequires: optional(text),
       description: text,
     }),
+    /^\.[^./A-Z]+$/,
   ),
   editableCoveragePaths: eachOf(pattern),
   importBoundaries: eachOf(shape({ from: text, cannotImportFrom: listOf(text) })),
-  promptPathRoots: eachOf(marker),
+  promptPathRoots: eachOf(named(/^[\w.-]*\w[\w.-]*$/)),
   verify: {
     commands: eachOf(
       shape({
@@ -445,6 +457,7 @@ const CHECKS = {
   refs: { instructionFiles: eachOf(pattern), settingsFiles: eachOf(pattern) },
   reviewBot: nullable(
     shape({
+      login: optional(text),
       summaryMarker: marker,
       findingsMarkers: listOf(marker),
       noticeMarkers: listOf(marker),
@@ -490,14 +503,14 @@ const CHECKS = {
 
 type Warn = (message: string) => void;
 
-function readEntries(raw: unknown, { entries, check }: EntryCheck, fallback: unknown, name: string, warn: Warn): unknown {
+function readEntries(raw: unknown, { entries, check, key: allowedKey }: EntryCheck, fallback: unknown, name: string, warn: Warn): unknown {
   if (entries === 'list' ? !Array.isArray(raw) : !isObject(raw)) {
     warn(`${name} is not valid; using its default`);
     return fallback;
   }
   const given: [string, unknown][] = Object.entries(raw as object);
   const kept = given.filter(([key, value]) => {
-    if (check(value)) return true;
+    if (check(value) && (allowedKey === undefined || allowedKey.test(key))) return true;
     warn(`${name}${entries === 'list' ? `[${key}]` : `.${key}`} is not valid; leaving it out`);
     return false;
   });
@@ -510,6 +523,7 @@ function readGroup(
   defaults: Record<string, unknown>,
   prefix: string,
   warn: Warn,
+  warnMissing: Warn,
 ): Record<string, unknown> {
   const given = isObject(raw) ? raw : {};
   if (!isObject(raw)) warn(`${prefix.slice(0, -1) || 'the file'} is not an object; using its defaults`);
@@ -520,14 +534,14 @@ function readGroup(
     Object.entries(checks).map(([key, check]) => {
       const name = `${prefix}${key}`;
       if (!Object.hasOwn(given, key)) {
-        if (isObject(raw)) warn(`${name} is missing; using its default`);
+        if (isObject(raw)) warnMissing(`${name} is missing; using its default`);
         return [key, defaults[key]];
       }
       if (typeof check !== 'function' && isEntryCheck(check)) {
         return [key, readEntries(given[key], check, defaults[key], name, warn)];
       }
       if (typeof check !== 'function') {
-        return [key, readGroup(given[key], check, defaults[key] as Record<string, unknown>, `${name}.`, warn)];
+        return [key, readGroup(given[key], check, defaults[key] as Record<string, unknown>, `${name}.`, warn, warnMissing)];
       }
       if (check(given[key])) return [key, given[key]];
       warn(`${name} is not valid; using its default`);
@@ -536,15 +550,25 @@ function readGroup(
   );
 }
 
-/** Every setting, with the default in place of each one that is missing or not valid. */
-export function parseRepoConfig(raw: unknown, warn: Warn): RepoConfig {
+/**
+ * Every setting, with the default in place of each one that is missing or not valid. `warnMissing` hears of the missing
+ * ones, which a file written for an older engine has.
+ */
+export function parseRepoConfig(raw: unknown, warn: Warn, warnMissing: Warn = warn): RepoConfig {
   const defaults = { ...DEFAULT_REPO_CONFIG };
-  return readGroup(raw, CHECKS, defaults, '', warn) as unknown as RepoConfig;
+  // CHECKS decides each value's shape at run time, which the compiler cannot follow.
+  return readGroup(raw, CHECKS, defaults, '', warn, warnMissing) as unknown as RepoConfig;
 }
 
 const MISSING = -1;
 const UNREADABLE = -2;
-const loaded = new Map<string, { mtimeMs: number; config: RepoConfig }>();
+/** Something in the file the engine could not use. */
+interface Problem {
+  text: string;
+  /** Whether it can leave a check of `verify.commands` out. */
+  verify: boolean;
+}
+const loaded = new Map<string, { mtimeMs: number; config: RepoConfig; problems: Problem[] }>();
 
 const warnInLog: Warn = (message) => logWarn(message, { hookType: 'repo-config' });
 
@@ -557,28 +581,64 @@ function mtimeOf(file: string): number {
   }
 }
 
-/** Read again only when the file's mtime changes, so a daemon picks up an edit. */
+/**
+ * Read again only when the file's mtime changes, so a daemon picks up an edit. A file that breaks while a daemon runs
+ * (merge conflict markers, half an edit) keeps the settings read before; a new process has only the defaults.
+ */
 export function loadRepoConfig(file: string, warn: Warn = warnInLog): RepoConfig {
   const mtimeMs = mtimeOf(file);
   const known = loaded.get(file);
   if (known?.mtimeMs === mtimeMs) return known.config;
 
+  const problems: Problem[] = [];
+  const report = (text: string, verify: boolean): void => {
+    problems.push({ text, verify });
+    if (!known?.problems.some((problem) => problem.text === text)) warn(text);
+  };
   let config = DEFAULT_REPO_CONFIG;
+  let readAt = mtimeMs;
   if (mtimeMs === MISSING) {
-    warn(`${file} does not exist; using the defaults`);
+    report(`${file} does not exist; using the defaults`, true);
   } else {
     try {
-      config = parseRepoConfig(JSON.parse(fs.readFileSync(file, 'utf8')), (message) => warn(`${file}: ${message}`));
+      config = parseRepoConfig(
+        JSON.parse(fs.readFileSync(file, 'utf8')),
+        (message) => report(`${file}: ${message}`, /^(?:verify|the file)\b/.test(message)),
+        (message) => warn(`${file}: ${message}`),
+      );
     } catch (error) {
-      warn(`${file} could not be read, using the defaults: ${error instanceof Error ? error.message : String(error)}`);
+      const kept = known && known.config !== DEFAULT_REPO_CONFIG;
+      if (kept) config = known.config;
+      const reason = error instanceof Error ? error.message : String(error);
+      report(`${file} could not be read, ${kept ? 'keeping the settings read before' : 'using the defaults'}: ${reason}`, true);
+      // A read that failed (too many open files, say) can succeed the next time with the same mtime.
+      if (mtimeMs !== UNREADABLE && !(error instanceof SyntaxError)) readAt = NaN;
     }
   }
-  loaded.set(file, { mtimeMs, config });
+  loaded.set(file, { mtimeMs: readAt, config, problems });
   return config;
 }
 
+const engineConfigFile = (): string | null => {
+  const dir = engineMarvelDir();
+  return dir === null ? null : path.join(dir, CONFIG_NAME);
+};
+
+function engineConfigProblems(): Problem[] {
+  const file = engineConfigFile();
+  if (file === null) return [];
+  loadRepoConfig(file);
+  return loaded.get(file)?.problems ?? [];
+}
+
+/** What the engine could not use in its settings file, for the places a person reads. */
+export const repoConfigProblems = (): string[] => engineConfigProblems().map(({ text }) => text);
+
+/** The first of them that can leave a check of `verify.commands` out, or null. */
+export const verifyConfigProblem = (): string | null => engineConfigProblems().find(({ verify }) => verify)?.text ?? null;
+
 /** The settings of the checkout this engine belongs to. */
 export function repoConfig(): RepoConfig {
-  const dir = engineMarvelDir();
-  return dir === null ? DEFAULT_REPO_CONFIG : loadRepoConfig(path.join(dir, CONFIG_NAME));
+  const file = engineConfigFile();
+  return file === null ? DEFAULT_REPO_CONFIG : loadRepoConfig(file);
 }

@@ -645,6 +645,14 @@ describe('rankLessons — surface filter', () => {
     expect(result.note).toContain('No Composition Lesson is keyed to PAT-23');
   });
 
+  it('matches an id of any form without case', () => {
+    const keyed = lesson({ ...WEATHER_ICON, surface: { patterns: ['pattern-dashboard'], jobs: ['Task-a'] } });
+    const search = (surfacePattern: string, job: string) => rankLessons([pack('pack-a', [keyed])], { query: 'weather', surfacePattern, job });
+
+    expect(search('pattern-dashboard', 'task-a').hits.map((h) => h.title)).toEqual([WEATHER_ICON.title]);
+    expect(search('PATTERN-DASHBOARD', 'TASK-A').hits).toHaveLength(1);
+  });
+
   it('leaves a search without a surface filter unchanged', () => {
     const result = rankLessons(corpus, { query: 'pytest fixture scope' });
     expect(result.hits.map((h) => h.title)).toEqual([PYTEST.title]);

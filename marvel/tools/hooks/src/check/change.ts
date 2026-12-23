@@ -4,6 +4,7 @@
  */
 import { execFileSync } from 'child_process';
 import { posix } from 'path';
+import { gitRevision } from '../lib/git-diff';
 import { repoConfig } from '../repo/config';
 
 const MAX_GIT_OUTPUT = 256 * 1024 * 1024;
@@ -131,7 +132,7 @@ function autoChange(root: string, env: Env): Change | null {
 export function readChange(root: string, mode: ChangeMode, env: Env): Change | null {
   if (mode.type === 'staged') return stagedChange(root);
   if (mode.ref === AUTO_BASE) return autoChange(root, env);
-  const base = tryGit(root, ['merge-base', 'HEAD', mode.ref]);
+  const base = tryGit(root, ['merge-base', 'HEAD', gitRevision(mode.ref)]);
   if (base === null) throw new Error(`No merge-base between HEAD and ${mode.ref}`);
   return changeFrom(root, base);
 }

@@ -123,10 +123,10 @@ function createStaleProject(parent = os.tmpdir()): { root: string; env: NodeJS.P
   fs.mkdirSync(fakeBin, { recursive: true });
   fs.mkdirSync(path.join(root, "tmp"), { recursive: true });
   // These fixtures model an INSTALLED repo (the fake pnpm/tsx toolchain below
-  // stands in for a working install), so the root carries node_modules — the
-  // cursor cloud bootstrap fail-open (no cli.cjs AND no node_modules -> emit
+  // stands in for a working install), so root and engine carry node_modules — the
+  // cursor cloud bootstrap fail-open (no cli.cjs AND no engine node_modules -> emit
   // {} and exit) must not swallow the rebuild/fallback paths under test.
-  fs.mkdirSync(path.join(root, "node_modules"), { recursive: true });
+  for (const installed of [root, hooksDir]) fs.mkdirSync(path.join(installed, "node_modules"), { recursive: true });
   fs.writeFileSync(source, "export {};\n");
   fs.writeFileSync(distCli, 'console.log("{\\"source\\":\\"stale\\"}");\n');
   fs.writeFileSync(distDaemon, "process.exit(1);\n");
@@ -1271,9 +1271,23 @@ describe("hook entrypoint stale-build fallback", () => {
     },
   );
 
-  it("emits an empty decision instead of blocking when nothing is built or installed (cursor cloud bootstrap)", () => {
+  it.each(["marvel-hook.sh", "marvel-codex-hook.sh"])("%s runs an old bundle when the engine is not installed to run the source", async (scriptName) => {
+    const project = createStaleProject();
+    fs.rmSync(path.join(project.root, "marvel", "tools", "hooks", "node_modules"), { recursive: true });
+
+    const result = await runHook(scriptName, project.root, {
+      ...project.env,
+      CLAUDE_PROJECT_DIR: project.root,
+      CODEX_PROJECT_DIR: project.root,
+    });
+
+    expectCliOutput(result, { source: "stale" }, project.root);
+    fs.rmSync(project.root, { recursive: true, force: true });
+  });
+
+  it.each(["nothing is", "only the repository around the engine is"])("emits an empty decision instead of blocking when nothing is built and %s installed (cursor cloud bootstrap)", (installed) => {
     // Pins the fail-open: cursor treats empty/non-JSON hook stdout as a
-    // hard tool block, so a checkout with no dist AND no node_modules answers
+    // hard tool block, so a checkout with no dist AND no engine node_modules answers
     // {} — and must do so BEFORE attempting a rebuild it has no toolchain for.
     //
     // DELIBERATELY covers the enforcing hooks too (pre-tool-use asserted
@@ -1284,7 +1298,8 @@ describe("hook entrypoint stale-build fallback", () => {
     const project = createStaleProject();
     const hooksDir = path.join(project.root, "marvel", "tools", "hooks");
     fs.rmSync(path.join(hooksDir, "dist", "cli.cjs"));
-    fs.rmSync(path.join(project.root, "node_modules"), { recursive: true, force: true });
+    fs.rmSync(path.join(hooksDir, "node_modules"), { recursive: true });
+    if (installed === "nothing is") fs.rmSync(path.join(project.root, "node_modules"), { recursive: true });
     const attemptsFile = path.join(project.root, "attempts");
     for (const hookEvent of ["session-start", "pre-tool-use"]) {
       const result = spawnSync(

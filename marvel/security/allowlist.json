@@ -89,18 +89,17 @@
       "pattern": "^aws\\s+[a-z][a-z0-9-]*\\s+(?:describe|list|head|get)-[a-z0-9-]+(?=\\s|$)",
       "unless": [
         "\\$(?![\\s'\"]|$)|\\x60",
-        "--(?:endp[a-z-]*|e|en|end|cli-i[a-z-]*)(?=[\\s=]|$)|fileb?://|--[^\\s=]*\\{",
+        "--(?:endp[a-z-]*|e|en|end|cli-i[a-z-]*)(?=[\\s=]|$)|fileb?://|(?<!-)--[^\\s=]*\\{",
         "^aws\\s+(?:agentt\\S+|appconfig\\w*|codeg\\S+|ebs|geo-m\\S+|glacier|iot(?:-data|wireless)|kinesis-video\\S+|location|mediastore-\\S+|medical-\\S+|omics|sagemaker-g\\S+|schemas|tnb|workmailm\\S+)\\s+get-",
         "^aws\\s+\\S+\\s+get-\\S*(?:secret|password|credential|token|api-key|access|parameter|connection|job-details|endpoint|oidc|opentdf|export|insights-job|lineage|introspection|-asset|identity-provider|usage-plan-key|stream-key|backend-auth|presigned|procurement-portal|registration-document|login|(?<!queue)-url(?=\\s|$))",
         "^aws\\s+\\S+\\s+get-(?:object(?!-(?:acl|attributes|tagging))|(?:app|attendee|bot|branch|function|sdk|work-unit-results)(?=\\s|$))",
         "^aws\\s+\\S+\\s+describe-(?:app-instance-user-endpoint|asset-bundle-import-job|bot-recommendation|channel|chap-credentials|director(?:ies|y-configs)|identity-provider|input-device-thumbnail|location-fsx-[a-z-]+|user-pool-client|verified-access-trust-providers|virtual-interfaces|vpn-connections)(?=\\s|$)",
         "^aws\\s+(?:artifact\\s+get-(?:report|term-for-report)|(?:bedrock-agent-runtime|qbusiness)\\s+get-document-content|cognito-idp\\s+(?:describe|list)-user-import-jobs?|cognito-sync\\s+list-records|connect\\s+get-prompt-file|dataexchange\\s+(?:get-asset|get-job|list-jobs|list-revision-assets))(?=\\s|$)",
-        "^aws\\s+(?:glue\\s+get-jobs?|greengrassv2\\s+get-component-version-artifact|ivs\\s+get-(?:channel|stream-session)|ivs-realtime\\s+get-ingest-configuration|mailmanager\\s+(?:get|list)-address-list-import-jobs?|marketplace-reporting\\s+get-buyer-dashboard|pinpoint\\s+get-\\S+-channel|gamelift\\s+describe-fleet-events)(?=\\s|$)",
+        "^aws\\s+(?:glue\\s+get-jobs?|greengrassv2\\s+get-component-version-artifact|ivs\\s+get-(?:channel|stream-session)|lambda\\s+get-layer-version\\S*|ecr\\s+get-download-url-for-layer|ivs-realtime\\s+get-ingest-configuration|mailmanager\\s+(?:get|list)-address-list-import-jobs?|marketplace-reporting\\s+get-buyer-dashboard|pinpoint\\s+get-\\S+-channel|gamelift\\s+describe-fleet-events)(?=\\s|$)",
         "^aws\\s+\\S+\\s+list-(?:api-keys|apps|attendees|bots|branches|channels|connections|user-pool-client-secrets|webhooks)(?=\\s|$)"
       ],
       "reason": "Read-only AWS CLI operations. Not the ones that return a secret, a key or a signed URL or write a local file, and not with an option that reads a local file or names another endpoint. Known limit: an operation that returns configuration is allowed even when someone put a secret in it (Lambda and ECS environment variables, EC2 user data and launch templates)."
     },
-    { "id": "allow-aws-sts", "type": "regex", "pattern": "^aws\\s+sts\\s+get-caller-identity\\b", "reason": "Read-only identity check" },
     {
       "id": "allow-kubectl-read",
       "type": "regex",

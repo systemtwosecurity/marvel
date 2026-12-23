@@ -20,7 +20,13 @@ pnpm test
 pnpm smoke
 ```
 
-`pnpm smoke` installs MARVEL into a scratch git repository and sends its hooks real input. CI runs the same commands.
+`pnpm smoke` installs MARVEL into a scratch git repository and sends its hooks real input. The installer copies only
+what git tracks, so `git add` a new file first. CI runs the same commands, and the tests of the pull request scripts:
+
+```bash
+bash marvel/tools/scripts/pr-triage-info.test.sh
+bash marvel/tools/review/pr-comments-triage.test.sh
+```
 
 To run one test file:
 

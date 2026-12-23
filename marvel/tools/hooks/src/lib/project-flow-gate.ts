@@ -63,8 +63,12 @@ export function skillName(input: Record<string, unknown> | undefined): string {
 
 /** What a tool of the tracker saves. Codex may prefix the tool's name with the server's (`<server>.save_issue`). */
 function savedRecord(tracker: TrackerTools, server: string, tool: string): SavedRecord | undefined {
-  if (!new RegExp(tracker.server, 'i').test(`${server} ${tool}`)) return undefined;
-  const name = tool.replace(new RegExp(`^(?:${tracker.server})[._]`), '');
+  // `linear.save_issue` names the server before its first separator; the pattern may be anchored to the name alone.
+  const [prefix, ...rest] = tool.split(/[._]/);
+  const isTracker = new RegExp(tracker.server, 'i');
+  if (![server, tool, prefix].some((candidate) => isTracker.test(candidate))) return undefined;
+  const named = tool.replace(new RegExp(`^(?:${tracker.server})[._]`, 'i'), '');
+  const name = named === tool && rest.length > 0 && isTracker.test(prefix) ? tool.slice(prefix.length + 1) : named;
   return (['project', 'ticket', 'document'] as const).find((record) => tracker[record] === name);
 }
 
@@ -192,7 +196,8 @@ function projectState(events: Event[]): ProjectState {
       // A project whose slices all have tickets links them into the record instead of creating any.
       // The record often cites the originating ticket, so only an id new to it is a written-back link.
       const ids = ticketId ? (JSON.stringify(event.args).match(ticketId) ?? []) : [];
-      if (state.recorded && ids.some((id) => !state.recordTickets.has(id))) state.ticketed = true;
+      // Without a pattern no link can be seen, so a record saved again may hold some.
+      if (state.recorded && (ticketId === null || ids.some((id) => !state.recordTickets.has(id)))) state.ticketed = true;
       for (const id of ids) state.recordTickets.add(id);
       state.recorded = true;
     }

@@ -21,7 +21,7 @@ def blocking_count:
   else ((match($bot.verdictCount) | .captures[0].string | tonumber) // "unknown") end;
 
 [.[]
-  | select(.user.login == "github-actions[bot]")
+  | select(.user.login == ($bot.login // "github-actions[bot]"))
   | select($bot != null and (.body | test("(^|\n)<!-- \($bot.summaryMarker) -->")))]
 | if length == 0 then
     {status: "missing", reviewed: null, verdict: null, blocking: "unknown", blocking_lines: [], advisory: "unknown", advisories: []}

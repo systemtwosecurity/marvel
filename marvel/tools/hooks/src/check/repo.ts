@@ -102,7 +102,9 @@ export function readRepo(
       }
     },
     repoMcpServers: readRepoMcpServers(root, files),
-    removedRoots: manifest.roots?.removedClaudeCommands ? [manifest.roots.removedClaudeCommands] : [],
+    // A manifest that leaves the repository's own commands alone has removed nothing.
+    removedRoots:
+      manifest.exhaustive !== false && manifest.roots?.removedClaudeCommands ? [manifest.roots.removedClaudeCommands] : [],
     knownExternal: {
       slashCommands: names(manifest.knownExternal?.slashCommands),
       agentTypes: names(manifest.knownExternal?.agentTypes),

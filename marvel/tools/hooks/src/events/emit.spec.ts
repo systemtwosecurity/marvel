@@ -158,6 +158,19 @@ describe('runEmit', () => {
     expect(calls[0].body).toContain('"phc_other"');
   });
 
+  it('sends to the new project once the settings name another one', async () => {
+    const urls: string[] = [];
+    const transport: EmitDeps['transport'] = (url) => {
+      urls.push(new URL(url).host);
+      return Promise.resolve({ status: 200, text: () => Promise.resolve(''), json: () => Promise.resolve({}) });
+    };
+
+    await emit(STOP_ARGS, deps({ transport, project: { key: 'phc_one', host: 'https://one.example' } }));
+    await emit(STOP_ARGS, deps({ transport, project: { key: 'phc_two', host: 'https://two.example' } }));
+
+    expect(urls).toEqual(['one.example', 'two.example']);
+  });
+
   it('posts the full stop event in the capture payload shape', async () => {
     await emit(
       [...STOP_ARGS, '--detail', 'web, api', '--commit', 'fedcba9876543210fedc'],

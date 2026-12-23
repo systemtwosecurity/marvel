@@ -1,4 +1,4 @@
-import { compileGlob } from './relevance';
+import { compileGlob, matchesWholePath } from './relevance';
 
 describe('compileGlob', () => {
   it.each([
@@ -36,5 +36,25 @@ describe('compileGlob', () => {
     const startedAt = performance.now();
     expect(match(deepPath)).toBe(false);
     expect(performance.now() - startedAt).toBeLessThan(500);
+  });
+});
+
+describe('matchesWholePath', () => {
+  it.each([
+    ['**/*.ts', 'a.ts', true],
+    ['**/*.ts', 'src/.config/a.ts', true],
+    ['**/*.ts', 'a.tsx', false],
+    ['**/*.js', 'package.json', false],
+    ['src/**', 'src/a/b.ts', true],
+    ['src/**', 'apps/x/src/a.ts', false],
+    ['*.md', 'README.md', true],
+    ['*.md', 'docs/README.md', false],
+    ['**/*.{ts,tsx}', 'src/a.tsx', true],
+    ['{src,test}/**/*.{c,h{,pp}}', 'test/x/a.hpp', true],
+    ['{src,test}/**/*.{c,h{,pp}}', 'lib/x/a.hpp', false],
+    ['src/{id}.ts', 'src/{id}.ts', true],
+    ['src/[id]/?.ts', 'src/[id]/a.ts', true],
+  ])('%s against %s is %s', (pattern, file, expected) => {
+    expect(matchesWholePath(pattern, file)).toBe(expected);
   });
 });

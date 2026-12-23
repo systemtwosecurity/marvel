@@ -51,6 +51,8 @@ LOG_PATH="$PROJECT_ROOT/marvel/runs/.cache/codex-hooks.log"
 # An engine installed as its own package carries tsx; in a workspace the root does.
 SOURCE_RUNNER=(pnpm exec tsx)
 [[ -x "$HOOKS_DIR/node_modules/.bin/tsx" ]] && SOURCE_RUNNER=("$HOOKS_DIR/node_modules/.bin/tsx")
+# Without it tsx reads the tsconfig.json of the directory it starts in, whose `paths` can remap an import.
+SOURCE_RUNNER+=(--tsconfig "$HOOKS_DIR/tsconfig.json")
 client="$HOOKS_DIR/native/target/release/marvel-client"
 [[ "$OSTYPE" == darwin* ]] && client="$HOOKS_DIR/native/marvel-client-macos"
 if [[ "${2:-}" != --legacy && "${2:-}" != --direct && "${MARVEL_SUPPRESS_CAPTURE:-}" != 1 && -x "$client" ]]; then
@@ -181,6 +183,8 @@ ensure_current_build() {
 }
 
 ensure_current_build
+# The source needs the engine's dependencies. Without them an old bundle still runs the gates.
+[[ "$USE_SOURCE_CLI" == true && ! -d "$HOOKS_DIR/node_modules" && -f "$CLI_CJS" ]] && USE_SOURCE_CLI=false
 
 if [[ "$USE_SOURCE_CLI" == "false" && -f "$CLI_CJS" ]]; then
   # A here-string, not `printf | node`: with pipefail, a CLI that exits before

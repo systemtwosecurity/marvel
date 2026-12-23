@@ -10,7 +10,13 @@ import { measureBranchSize } from '../lib/branch-size';
 import { projectFlowBlockReason } from '../lib/project-flow-gate';
 import { selectReviewers, type RosterEntry } from '../lib/review-roster';
 import { detectVerification } from '../lib/verification-outcome';
+import { AUTO_BASE, readChange } from '../check/change';
+import { matchesDenylist } from '../lib/external-rules';
+import { runVerify } from '../verify/command';
+import { runReceiptCheck } from '../verify/receipt';
+import { isReviewBot } from '../lib/retro-collector';
 import { DEFAULT_REPO_CONFIG, repoConfig, type RepoConfig } from './config';
+import { REVIEWED_REPO } from './review-bot.testing';
 
 jest.mock('./config', () => {
   const actual = jest.requireActual<typeof import('./config')>('./config');
@@ -103,6 +109,58 @@ describe('base branch', () => {
   });
 });
 
+describe('the base branch of the gate and the checks', () => {
+  it('is protected from a force push beside main and master', () => {
+    use({ baseBranch: 'release/next' });
+    const denied = (command: string) => matchesDenylist(command, { hookType: 'test' })?.id.startsWith('deny-force-push-main') ?? false;
+
+    for (const command of ['git push --force origin release/next', 'git push origin release/next -f', 'git push origin +HEAD:release/next', 'git push -f origin main']) {
+      expect(denied(command)).toBe(true);
+    }
+    expect(denied('git push --force origin release/next-menu')).toBe(false);
+    expect(denied('git push --force origin releasexnext')).toBe(false);
+  });
+
+  it('is what verify, its receipt and check refs measure from', async () => {
+    use({ baseBranch: 'develop' });
+    const git = (...args: string[]): string => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
+    git('init', '--quiet');
+    execFileSync('git', ['fast-import', '--quiet'], {
+      cwd: dir,
+      input: [
+        'commit refs/remotes/origin/develop', 'committer t <t@example.com> 0 +0000', 'data 0', 'M 100644 inline a.ts', 'data 1', 'a', '',
+        'commit refs/heads/feature', 'committer t <t@example.com> 0 +0000', 'data 0', 'from refs/remotes/origin/develop', 'M 100644 inline b.ts', 'data 1', 'b', '', '',
+      ].join('\n'),
+    });
+    git('symbolic-ref', 'HEAD', 'refs/heads/feature');
+    git('reset', '--quiet', '--hard');
+    const seen: string[][] = [];
+    let out = '';
+    const options = {
+      cwd: dir,
+      planner: {
+        usage: '',
+        plan: (_context: unknown, files: string[]) => {
+          seen.push(files);
+          return { tasks: [], projects: [], skipped: [], selection: {} };
+        },
+        coverage: (_context: unknown, files: string[]) => {
+          seen.push(files);
+          return [];
+        },
+      },
+      write: (text: string) => (out += text),
+    };
+
+    expect(await runVerify([], options)).toBe(0);
+    await runReceiptCheck([git('rev-parse', 'HEAD')], options);
+
+    expect(out).toContain('receipt: verified');
+    expect(seen).toEqual([['b.ts'], ['b.ts']]);
+    expect([...(readChange(dir, { type: 'base', ref: AUTO_BASE }, {})?.changed ?? [])]).toEqual(['b.ts']);
+  });
+});
+
 describe('review roster', () => {
   const architecture: RosterEntry = { name: 'review-architecture', description: 'x', tier: 'conditional' };
   const picks = (...files: string[]): string[] =>
@@ -120,11 +178,41 @@ describe('review roster', () => {
     expect(picks('apps/a/x.ts', 'apps/b/x.ts')).toEqual([]);
   });
 
+  it('takes a project root written with a trailing slash', () => {
+    use({ review: { ...DEFAULT_REPO_CONFIG.review, projectRoots: ['plugins/'] } });
+
+    expect(picks('plugins/a/x.ts', 'plugins/b/x.ts')).toEqual(['review-architecture']);
+  });
+
+  it.each([
+    ['gatePaths', 'review-gate-safety'],
+    ['securityPaths', 'review-security'],
+  ] as const)('makes the reviewer mandatory for a path in %s', (setting, name) => {
+    use({ review: { ...DEFAULT_REPO_CONFIG.review, [setting]: ['^vault/'] } });
+    const tierFor = (filename: string) =>
+      selectReviewers([{ name, description: 'x', tier: 'conditional' }], [{ filename, status: 'modified' }]).always.length;
+
+    expect(tierFor('vault/a.txt')).toBe(1);
+    expect(tierFor('src/a.txt')).toBe(0);
+  });
+
   it('reads a configured structural path as structural', () => {
     use({ review: { ...DEFAULT_REPO_CONFIG.review, structuralPaths: ['^contracts/'] } });
 
     expect(picks('contracts/a.ts')).toEqual(['review-architecture']);
     expect(picks('src/a.ts')).toEqual([]);
+  });
+});
+
+describe("the review bot's account", () => {
+  const finding = '**[BUG]** — x\n\n**Severity**: HIGH';
+
+  it('is GitHub Actions, or the login the settings give', () => {
+    use(REVIEWED_REPO);
+    expect(['github-actions[bot]', 'acme-review[bot]'].map((login) => isReviewBot(login, finding))).toEqual([true, false]);
+
+    use({ ...REVIEWED_REPO, reviewBot: REVIEWED_REPO.reviewBot && { ...REVIEWED_REPO.reviewBot, login: 'acme-review[bot]' } });
+    expect(['github-actions[bot]', 'acme-review[bot]'].map((login) => isReviewBot(login, finding))).toEqual([false, true]);
   });
 });
 
@@ -161,8 +249,14 @@ describe('ticket ids', () => {
     expect(projectFlowBlockReason(transcript(), 'marvel-plan')).toBeUndefined();
   });
 
-  it('looks for no ticket id in the record when no pattern is set', () => {
+  it('does not hold back a record saved again when no pattern could show the tickets in it', () => {
     use({ trackerTools });
+
+    expect(projectFlowBlockReason(transcript(), 'marvel-plan')).toBeUndefined();
+  });
+
+  it.each(['Tracker', '^tracker$'])('recognises the tracker under the pattern %s', (server) => {
+    use({ trackerTools: { ...trackerTools, server }, ticketIdPattern: '\\bXYZ-\\d+\\b' });
 
     expect(projectFlowBlockReason(transcript(), 'marvel-plan')).toContain('no published tickets');
   });

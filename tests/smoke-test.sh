@@ -6,11 +6,13 @@
 #
 #   tests/smoke-test.sh
 #
+# It installs what git tracks here, so `git add` a new file first.
 # Needs what bin/marvel-init needs: git, Node, pnpm and, on a cold pnpm store, the
 # network. The LLM evaluator is turned off in the scratch repository, so no Claude
 # account is used.
 
 set -euo pipefail
+unset CDPATH
 
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 # Directly under /tmp: the daemon's socket path has to stay under 104 bytes on macOS.
@@ -25,12 +27,18 @@ export TMPDIR="$WORK/t"
 mkdir -p "$TMPDIR" "$HOST/.claude"
 
 cleanup() {
-  local pid_file
+  local pid_file pid
   for pid_file in "$TMPDIR"/mhd-*/p-project-*.pid; do
     [ -f "$pid_file" ] || continue
-    kill "$(cat "$pid_file")" 2>/dev/null || true
+    pid="$(cat "$pid_file")"
+    kill "$pid" 2>/dev/null || continue
+    # It still writes its log while it shuts down. Give it up to five seconds.
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.5
+    done
   done
-  rm -rf "$WORK"
+  rm -rf "$WORK" || true
 }
 trap cleanup EXIT
 

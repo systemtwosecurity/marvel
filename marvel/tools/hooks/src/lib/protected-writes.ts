@@ -13,8 +13,8 @@ import { getCwdHint } from './paths';
 // Without case, as the default macOS volume reads names.
 const PROTECTED =
   /(?:^|\/)(?:marvel\/(?:repo\.json$|security(?:\/|$)|tools\/hooks\/(?:scripts|dist|src)(?:\/|$))|\.mcp\.json$|[^/]*\.git(?:\/|$)|\.claude(?:\/|$))/i;
-/** A checkout Claude Code made there: its files are judged by their path inside it. */
-const AGENT_WORKTREE = /^.*\/\.claude\/worktrees\/[^/]+\//;
+/** A checkout Claude Code or Codex made there: its files are judged by their path inside it. */
+const AGENT_WORKTREE = /^.*\/\.(?:claude|codex)\/worktrees\/[^/]+(?:\/|$)/;
 const HOME_WORD = /^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/;
 const TEMP_WORD = /^\$(?:TMPDIR\b|\{TMPDIR(?::-\/tmp)?\})(?=\/|$)/;
 const COMPUTED = /[$\x60*?[{]/;
@@ -50,20 +50,24 @@ const withHome = (word: string): string => word.replace(HOME_WORD, () => os.home
 interface Whereabouts {
   /** Every directory the line may be in at some point, from the one it starts in. */
   directories: string[];
-  /** Whether it changes to one the text does not show. */
+  /** Whether it changes to one the text does not show, or to more than are worth following. */
   movedUnseen: boolean;
 }
 
+/** Each `cd` may have run or not, so the directories double with every relative one. */
+const MAX_DIRECTORIES = 32;
+
 function whereabouts(command: string): Whereabouts {
-  const directories = [getCwdHint() ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()];
+  const directories = new Set([getCwdHint() ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd()]);
   let movedUnseen = false;
   for (const [name, ...words] of getExecutedCommandWords(command)) {
     if (name !== 'cd' && name !== 'pushd') continue;
     const directory = withHome(words.find((word) => !word.startsWith('-')) ?? '~');
-    if (COMPUTED.test(directory)) movedUnseen = true;
-    else directories.push(...directories.map((from) => path.resolve(from, directory)));
+    // `cd -` goes to wherever the shell was before this line.
+    if (COMPUTED.test(directory) || words.includes('-') || directories.size > MAX_DIRECTORIES) movedUnseen = true;
+    else Array.from(directories, (from) => path.resolve(from, directory)).forEach((next) => directories.add(next));
   }
-  return { directories, movedUnseen };
+  return { directories: [...directories], movedUnseen };
 }
 
 const standsForProtected = (word: string, directories: string[]): boolean =>
@@ -76,7 +80,8 @@ export function writesProtectedFile(command: string): boolean {
   const { directories, movedUnseen } = whereabouts(command);
 
   return targets.some(({ word, computed }) => {
-    if (computed && TEMP_WORD.test(word) && !COMPUTED.test(word.replace(TEMP_WORD, ''))) return false;
+    // A `..` can climb out of the temporary directory, whose place the text does not show.
+    if (computed && TEMP_WORD.test(word) && !COMPUTED.test(word.replace(TEMP_WORD, '')) && !word.split('/').includes('..')) return false;
     const target = withHome(word);
     if ((computed && COMPUTED.test(target)) || target.startsWith('~')) return true;
     if (movedUnseen && !path.isAbsolute(target)) return true;
@@ -85,7 +90,7 @@ export function writesProtectedFile(command: string): boolean {
 }
 
 /**
- * Whether any word of the line is the path of a protected file: an operand, the value after `=`, or a value attached
+ * Whether any word of the line, beside a program's own name, is the path of a protected file: an operand, the value after `=`, or a value attached
  * to a short option. For the rules of programs that can write a file they are given. Throws what
  * `getExecutedCommands` throws.
  */
@@ -94,7 +99,7 @@ export function namesProtectedPath(command: string): boolean {
   if (movedUnseen) return true;
   return getExecutedCommandWords(command)
     .filter(([name]) => name !== 'cd' && name !== 'pushd')
-    .flatMap((words) => words.flatMap((word) => [word, word.slice(word.indexOf('=') + 1), ...(/^-[A-Za-z]/.test(word) ? [word.slice(2), word.slice(3)] : [])]))
+    .flatMap(([, ...words]) => words.flatMap((word) => [word, word.slice(word.indexOf('=') + 1), ...(/^-[A-Za-z]/.test(word) ? [word.slice(2), word.slice(3)] : [])]))
     .some((word) => word !== '' && standsForProtected(word, directories));
 }
 

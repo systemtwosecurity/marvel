@@ -119,7 +119,7 @@ export function createPostHogReader(
   return {
     async readWeek(window) {
       const response = await options.fetch(
-        `${options.queryHost}/api/projects/${options.projectId}/query/`,
+        `${options.queryHost.replace(/\/+$/, '')}/api/projects/${options.projectId}/query/`,
         {
           method: 'POST',
           headers: { Authorization: `Bearer ${options.apiKey}`, 'Content-Type': 'application/json' },

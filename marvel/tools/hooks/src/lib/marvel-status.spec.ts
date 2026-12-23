@@ -12,7 +12,7 @@ import {
   EXPECTED_HOOK_EVENTS,
   INTENTIONALLY_UNSUBSCRIBED_EVENTS,
 } from '../schema/settings-types';
-import { denyListProblem } from './external-rules';
+import { gateFileProblems } from './external-rules';
 import { appendToolBatch } from './tool-batch-log';
 import { writeHookSettings } from './hook-settings.testing';
 import { recordHookFailure } from './hook-health';
@@ -20,7 +20,7 @@ import { getSessionIdHint, setSessionIdHint } from './paths';
 
 jest.mock('./external-rules', () => ({
   ...jest.requireActual<typeof import('./external-rules')>('./external-rules'),
-  denyListProblem: jest.fn(() => null),
+  gateFileProblems: jest.fn((): string[] => []),
 }));
 
 function contextOf(out: { hookSpecificOutput?: unknown }): string {
@@ -108,14 +108,14 @@ describe('compileMarvelStatus — Tool Batches (live renderer)', () => {
 
   it('reports a deny list the gate cannot read, in the status and in the health result', () => {
     const problem = '/work/marvel/security/denylist.json is missing';
-    jest.mocked(denyListProblem).mockReturnValue(problem);
+    jest.mocked(gateFileProblems).mockReturnValue([problem]);
     try {
-      expect(contextOf(compileMarvelStatus({ hookType: 'test' }))).toContain(`Deny list: ${problem}`);
+      expect(contextOf(compileMarvelStatus({ hookType: 'test' }))).toContain(`Settings: ${problem}`);
       const health = compileMarvelHealth();
       expect(health.ok).toBe(false);
       expect(health.issues).toContain(problem);
     } finally {
-      jest.mocked(denyListProblem).mockReturnValue(null);
+      jest.mocked(gateFileProblems).mockReturnValue([]);
     }
   });
 

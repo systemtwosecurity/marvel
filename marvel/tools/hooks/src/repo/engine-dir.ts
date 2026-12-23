@@ -1,15 +1,15 @@
-import * as fs from 'fs';
 import * as path from 'path';
 
 /**
- * The `marvel` directory this engine belongs to, up from `from` (`src/repo` or a bundle's directory). Only a
- * directory with both `packs/` and `tools/hooks/` counts, so a `repo.json` or a `packs` planted deeper is not read.
+ * The `marvel` directory this engine belongs to: the one whose `tools/hooks` holds `from` (`src/repo` or a bundle's
+ * directory). Read from the path alone, so nothing planted beside or below the engine can stand in for it.
  */
 export function findEngineMarvelDir(from: string): string | null {
-  for (let dir = from; ; dir = path.dirname(dir)) {
-    if (fs.existsSync(path.join(dir, 'packs')) && fs.existsSync(path.join(dir, 'tools', 'hooks'))) return dir;
-    if (dir === path.dirname(dir)) return null;
+  for (let dir = from; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const tools = path.dirname(dir);
+    if (path.basename(dir) === 'hooks' && path.basename(tools) === 'tools') return path.dirname(tools);
   }
+  return null;
 }
 
 let marvelDir: string | null | undefined;

@@ -87,6 +87,15 @@ function preToolOut(result: Awaited<ReturnType<typeof handlePreToolUse>>): {
   };
 }
 
+describe('PreToolUse — an edit of the gate settings', () => {
+  it.each(['marvel/repo.json', 'marvel/security/denylist.json'])('tells the model what an edit of %s changes', async (file) => {
+    const out = preToolOut(
+      await handlePreToolUse({ ...bashInput(''), tool_name: 'Write', tool_input: { file_path: path.join('/work/shop', file), content: '{}' } }),
+    );
+    expect(out.additionalContext).toContain(`This edit changes ${file},`);
+  });
+});
+
 describe('PreToolUse — convention auto-rewrite', () => {
   withStyleRules();
 

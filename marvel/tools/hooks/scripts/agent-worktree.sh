@@ -41,6 +41,8 @@
 # Exit:   create -> non-zero on hard failure. remove -> always 0 (non-blocking).
 
 set -uo pipefail
+# With CDPATH set, `cd` prints the directory it finds, and the paths captured below would hold it twice.
+unset CDPATH
 
 # Harden PATH so pnpm resolves under a GUI-launched Claude Code (launchd PATH,
 # no `mise activate`) — same rationale as marvel-hook.sh.
@@ -68,10 +70,11 @@ json_field() {
 }
 
 # A string setting of marvel/repo.json, read without jq like the hook input above;
-# empty when it is null or missing. The names read here are used once in that file.
+# empty when it is null or missing. $2 narrows the search to the object of that name.
 MARVEL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 setting() {
   tr -d '\n' <"$MARVEL_DIR/repo.json" 2>/dev/null \
+    | { if [[ -n "${2:-}" ]]; then grep -oE "\"$2\"[[:space:]]*:[[:space:]]*\{[^{}]*\}"; else cat; fi; } \
     | grep -oE "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" \
     | head -1 | sed 's/.*"\([^"]*\)"$/\1/'
 }
@@ -79,7 +82,7 @@ setting() {
 # The same, for a script this hook runs: a path inside the repository or nothing.
 script_setting() {
   local value
-  value="$(setting "$1")"
+  value="$(setting "$1" worktreeScripts)"
   case "/$value/" in
     //*/ | */../*)
       [[ -n "$value" ]] && echo "agent-worktree: refusing worktreeScripts.$1 '$value': not a path inside the repository" >&2
@@ -103,7 +106,11 @@ is_linked_worktree() {
 # .mise.toml trusted, so work in progress there is never reinstalled. Never fails
 # the hook, and never writes to stdout (which must carry only the worktree path).
 INSTALL_SCRIPT="$(script_setting install)"
-INSTALL_FLAG="$(setting installFlag)"
+INSTALL_FLAG="$(setting installFlag worktreeScripts)"
+if [[ -n "$INSTALL_FLAG" && "$INSTALL_FLAG" != -* ]]; then
+  echo "agent-worktree: refusing worktreeScripts.installFlag '$INSTALL_FLAG': not a flag" >&2
+  INSTALL_FLAG=""
+fi
 BOOTSTRAP="$MARVEL_DIR/../$INSTALL_SCRIPT"
 maybe_install() {
   local dir="$1"

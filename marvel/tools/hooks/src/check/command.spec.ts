@@ -411,3 +411,33 @@ describe('check refs', () => {
     expect(() => runCheck(args, tmpdir())).toThrow(message);
   });
 });
+
+describe('check refs in a repository that keeps its own commands', () => {
+  const manifest = JSON.stringify({ exhaustive: false, roots: { removedClaudeCommands: '.claude/commands' } });
+
+  it("finds the repository's own command, and reports one that is gone", () => {
+    const files = {
+      'tools/agent-skills/manifest.json': manifest,
+      '.claude/commands/deploy.md': 'Deploy.\n',
+      'CLAUDE.md': 'Run `/deploy`, or read `.claude/commands/release.md`.\n',
+    };
+
+    expect(check(files)).toEqual(['CLAUDE.md:1: path ".claude/commands/release.md" does not exist']);
+  });
+});
+
+describe('check refs on the settings file', () => {
+  it('still reports the other references when the file is not JSON', () => {
+    for (const text of ['{"packs":{},}', 'null']) {
+      expect(check({ [REPO_CONFIG]: text, 'CLAUDE.md': 'Read `apps/site/src/gone.ts`.\n' })).toEqual([
+        'CLAUDE.md:1: path "apps/site/src/gone.ts" does not exist',
+      ]);
+    }
+  });
+
+  it('names the line of an agent however its key is spaced', () => {
+    const text = '{\n  "packs": {\n    "agentPacks": {\n      "review-gone" : ["testing"]\n    }\n  }\n}\n';
+
+    expect(check({ [REPO_CONFIG]: text })).toEqual([`${REPO_CONFIG}:4: agent "review-gone" does not exist`]);
+  });
+});

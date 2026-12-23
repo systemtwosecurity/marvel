@@ -26,6 +26,7 @@ Default: 50 PRs, output to stdout
 import argparse
 import asyncio
 import json
+import os
 import re
 import subprocess
 import sys
@@ -67,13 +68,15 @@ def get_gh_token() -> str:
 def read_settings() -> dict[str, Any]:
     """marvel/repo.json, or nothing when it cannot be read: every setting used here is optional."""
     try:
-        return json.loads((Path(__file__).resolve().parents[2] / "repo.json").read_text())
+        default = Path(__file__).resolve().parents[2] / "repo.json"
+        return json.loads(Path(os.environ.get("MARVEL_REPO_CONFIG") or default).read_text())
     except (OSError, ValueError):
         return {}
 
 
 SETTINGS = read_settings()
 REVIEW_BOT = SETTINGS.get("reviewBot") or {}
+REVIEW_BOT_LOGIN = REVIEW_BOT.get("login", "github-actions[bot]").lower()
 SUMMARY_MARKER_NAME = REVIEW_BOT.get("summaryMarker")
 REVIEW_SUMMARY_MARKER = f"<!-- {SUMMARY_MARKER_NAME} -->" if SUMMARY_MARKER_NAME else None
 REVIEW_BOT_MARKERS = [
@@ -105,10 +108,10 @@ def is_bot_comment(author: str, body: str) -> bool:
     if contains_any(author, "ignoreAuthors"):
         return True
 
-    # github-actions[bot] posts Claude Code Review findings AND unrelated CI
+    # The bot's account can be github-actions[bot], which also posts unrelated CI
     # traffic, so the body decides: dropping the login outright would hide
     # every review finding.
-    if author_lower == "github-actions[bot]":
+    if author_lower == REVIEW_BOT_LOGIN:
         return not has_review_structure(body)
 
     return contains_any(body, "ignoreBodies")
@@ -306,8 +309,10 @@ def extract_structured_fields(body: str, comment_author: str = "") -> dict[str, 
     title_patterns = [
         # **[NULL_DEREF]** — Title here (most specific - after finding type marker)
         r"\*\*\[[A-Z_]+\]\*\*\s*[—\-]+\s*([^\n]+)",
-        # ### Title with emoji but not section headers
-        r"###\s*[🔴🟡🟢⚠️\s]*(?!" + REPORT_HEADINGS + r")([A-Z][^\n]{10,80})",
+        # ### Title with emoji but not section headers: the words reports open one with, and this repository's own
+        r"###\s*[🔴🟡🟢⚠️\s]*(?!Quality|Findings|Files|Review|Specialist|Recommend|"
+        + REPORT_HEADINGS
+        + r")([A-Z][^\n]{10,80})",
         # ### 🔴 HIGH: TYPE in file — but extract meaningful part
         r"###\s*#?\s*[🔴🟡🟢⚠️\d\.\s]*(?:HIGH|MEDIUM|LOW)?:?\s*[A-Z_]+\s+(?:in\s+)?([^\n—\-]+)",
         # **Title Here** (Severity) - title before severity marker

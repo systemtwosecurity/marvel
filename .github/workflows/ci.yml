@@ -32,4 +32,18 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm build
       - run: pnpm test
+      - run: bash marvel/tools/scripts/pr-triage-info.test.sh
+      - run: bash marvel/tools/review/pr-comments-triage.test.sh
       - run: tests/smoke-test.sh
+
+  # One check that stands for every job above. `ci.requiredCheck` in marvel/repo.json names it.
+  ci:
+    name: CI
+    needs: [test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.test.result }}

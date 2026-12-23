@@ -70,7 +70,7 @@ marvel/bin/marvel-init /path/to/your-repository
 
 The installer:
 
-- copies `marvel/`, the skills, the agents and `tools/agent-skills/`
+- copies `marvel/`, the skills, the agents and `tools/agent-skills/`, as far as git tracks them in the clone
 - adds its hooks, its MCP server and one permission (`marvel_search_lessons`) to `.claude/settings.json`, and keeps your
   own hooks and settings
 - adds the `marvel` server to `.mcp.json` and MARVEL's local data to `.gitignore`
@@ -86,16 +86,25 @@ Then:
    command gate included, may do nothing there.
 2. Fill in `marvel/conventions/README.md`.
 3. List your checks under `verify.commands` in `marvel/repo.json`.
-4. Exclude `marvel/tools/` from your linter, formatter and type checker if they cover the whole repository.
+4. If your linter, formatter or type checker covers the whole repository, exclude `marvel/tools/`,
+   `tools/agent-skills/`, `.claude/skills/marvel-*/` and the MARVEL agents in `.claude/agents/`. An update keeps a skill
+   or an agent that differs from what was installed, so one that a formatter rewrote is no longer updated.
 5. Start a new Claude Code session and run `/marvel-tour`. `/marvel-status` shows whether the hooks are working.
 
 ### Updating
 
-Pull the MARVEL clone and run `marvel-init` again. It updates the engine, the skills and the agents. It does not touch
-`marvel/repo.json`, `marvel/conventions/`, a pack that already exists, or the lists and `config.json` in
-`marvel/security/`. A starter pack you deleted stays deleted. If you edited a skill or an agent, or had one of the same
-name, your file is kept and the installer names it. End your Claude Code sessions in the repository afterwards, so that
-the next one starts the new engine.
+Pull the MARVEL clone and run `marvel-init` again. It updates the engine, the skills and the agents.
+
+- **Your files are left alone:** `marvel/repo.json`, `marvel/conventions/`, a pack that already exists,
+  `denylist.json` and `config.json` in `marvel/security/`, and `marvel/tools/hooks/src/repo/extensions.ts`. A starter
+  pack you deleted stays deleted.
+- **`marvel/security/allowlist.json` is updated rule by rule.** A rule you did not change follows MARVEL's version, so a
+  rule that was tightened or withdrawn takes effect. A rule you added, changed or deleted stays that way.
+- **If you edited a skill or an agent**, or had one of the same name, your file is kept and the installer names it.
+- **Any other file under `marvel/` is replaced**, and the installer names the ones you had edited. It stops before it
+  writes anything if such an edit is not committed, or if a symlink would take it outside the repository.
+
+End your Claude Code sessions in the repository afterwards, so that the next one starts the new engine.
 
 ### Upgrading from 0.1.0
 
@@ -130,8 +139,11 @@ and tool summaries are written to `marvel/runs/`, which git ignores.
 decides, the gate sends the request to a Claude model (Haiku unless you change it) through the Claude Agent SDK. For a
 Bash command that is the command and its description. For another tool it is the tool's name and up to 400 characters of
 its input. A scrubber first removes the secrets it recognises. The model may read files on your machine to judge a
-request. It uses your Claude Code login, or `ANTHROPIC_API_KEY` if that is set, and its use counts against that account.
-It stops when one background process has spent the `max_cumulative_cost_usd` in the configuration.
+request. It uses your Claude Code subscription login (`claude /login`), or a token from `claude setup-token` that you
+put in `CLAUDE_CODE_OAUTH_TOKEN` or save with `marvel/tools/hooks/scripts/marvel setup-token`, and its use counts
+against that account. It does not use `ANTHROPIC_API_KEY`: MARVEL removes that key from the check's environment. If an
+API key is your only credential, the check cannot run and you get Claude Code's normal prompt. It also stops when one
+background process has spent the `max_cumulative_cost_usd` in the configuration.
 
 To turn it off for the repository, set `enabled` to `false` in `marvel/security/config.json`:
 
@@ -171,7 +183,7 @@ around it. Know its limits before you rely on it:
   repository does not narrow it; that repository's deny rules do apply.
 
 The allow and deny rules keep working without it. [marvel/README.md](marvel/README.md#what-leaves-your-machine) lists
-everything else that uses the network, all of it started by you or by a skill.
+everything that uses the network.
 
 ## Skills
 

@@ -1,7 +1,7 @@
 /**
  * Which MARVEL lessons each CI review injected, and how often a finding cited
  * one, for the weekly retro digest. A review workflow records the injected
- * ids in its session comment, on the line `LESSONS_LINE` matches.
+ * ids in its session comment, on the `reviewBot.lessonsMarker` line.
  *
  * Statistics only, so a forged comment can skew a count and nothing else.
  */

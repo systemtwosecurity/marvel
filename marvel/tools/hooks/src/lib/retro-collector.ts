@@ -16,7 +16,7 @@ import {
   TRIGGER_KINDS,
   type TriggerKind,
 } from "./retro-dispositions";
-import { repoConfig } from "../repo/config";
+import { repoConfig, reviewBotLogin } from "../repo/config";
 import { buildLessonUseSection, type LessonUseInput } from "./retro-lesson-use";
 
 export interface RawFinding {
@@ -62,9 +62,6 @@ export function parseNdjson<T>(stdout: string): T[] {
 
 const REVIEW_BOTS = new Set(["claude[bot]"]);
 
-/** Posts review findings AND unrelated CI traffic, so the body decides. */
-const STRUCTURE_GATED_REVIEW_BOTS = new Set(["github-actions[bot]"]);
-
 const SEVERITY_FIELD = /\*\*Severity\*\*:\s*(?:HIGH|MEDIUM|LOW)\b/i;
 
 /** Anchored: an unanchored match also hits a finding that merely quotes the marker. */
@@ -80,7 +77,8 @@ function hasReviewStructure(body: string): boolean {
 export function isReviewBot(login: string, body?: string): boolean {
   const normalized = login.toLowerCase();
   if (REVIEW_BOTS.has(normalized)) return true;
-  if (!STRUCTURE_GATED_REVIEW_BOTS.has(normalized)) return false;
+  // GitHub Actions also posts unrelated CI traffic, so the body decides.
+  if (normalized !== reviewBotLogin(repoConfig().reviewBot).toLowerCase()) return false;
   return body !== undefined && hasReviewStructure(body);
 }
 

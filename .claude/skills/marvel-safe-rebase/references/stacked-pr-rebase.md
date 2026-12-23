@@ -111,8 +111,10 @@ The squash of the parent makes every file that both PRs touch conflict. Run this
    - the child's version if `git diff --quiet "$BUILT_ON" origin/main -- <file>` succeeds;
    - main's version if `git diff --quiet "$BUILT_ON" "$OLD_HEAD" -- <file>` succeeds;
    - by hand otherwise.
-4. Before committing, require `git diff --cached origin/main` to equal `git diff "$BUILT_ON" "$OLD_HEAD"`: the child's
-   own changes and nothing else.
+4. Before committing, compare `git diff --cached origin/main` with `git diff "$BUILT_ON" "$OLD_HEAD"`. Both must name
+   the same files with the same added and removed lines: the child's own changes and nothing else. In a file that main
+   also changed, the `index` line, line numbers and context differ, and so do the lines you resolved by hand. Account
+   for each such line; any other difference is a mistake in the merge.
 5. Commit, then check that the commit has two parents. Never run `git checkout <branch>` while the merge is open, even
    for the current branch: it can drop the merge state and leave a plain commit.
 

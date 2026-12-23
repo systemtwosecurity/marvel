@@ -262,7 +262,12 @@ export async function findDomainCandidates(
     // the packExists check below and being silently dropped.
     const suggestedPack = g.category
       ? resolveCategoryToPack(g.category)
-      : (repoConfig().packs.defaultPack ?? "");
+      : repoConfig().packs.defaultPack;
+
+    if (suggestedPack === null) {
+      logWarn('candidate dropped: it has no category, and packs.defaultPack in marvel/repo.json is null', context);
+      continue;
+    }
 
     // Check pack actually exists
     const packExists = packs.some((p) => p.metadata.name === suggestedPack);

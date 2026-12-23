@@ -14,6 +14,7 @@ import {
   type MergedPrRef,
   type RawFinding,
 } from "./retro-collector";
+import { repoConfig, reviewBotLogin } from "../repo/config";
 import { firstHumanReplies, type FindingReply } from "./retro-dispositions";
 import { extractInjectedLessonIds } from "./retro-lesson-use";
 
@@ -123,7 +124,7 @@ export function collectReviews(
           )
         : new Map<number, FindingReply>();
       for (const c of comments) {
-        if (!isThreadEndpoint && c.user.login.toLowerCase() === "github-actions[bot]") {
+        if (!isThreadEndpoint && c.user.login.toLowerCase() === reviewBotLogin(repoConfig().reviewBot).toLowerCase()) {
           const injected = extractInjectedLessonIds(c.body);
           if (injected.length > 0) injections.set(pr.number, injected);
         }

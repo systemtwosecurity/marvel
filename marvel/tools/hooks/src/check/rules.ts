@@ -324,13 +324,19 @@ export function appRouteOf(directory: string): string | null {
 
 /** The agent names `packs.agentPacks` keys in the text of `marvel/repo.json`, with the line each sits on. */
 export function agentPackKeys(source: string): Array<{ line: number; name: string }> {
-  const config = JSON.parse(source) as { packs?: { agentPacks?: Record<string, unknown> } };
+  let config: { packs?: { agentPacks?: Record<string, unknown> } } | null;
+  try {
+    config = JSON.parse(source) as typeof config;
+  } catch {
+    // The settings loader reports a file it cannot read; the other references are still worth checking.
+    return [];
+  }
   const lines = source.split('\n');
-  const start = lines.findIndex((line) => line.includes('"agentPacks"'));
-  return Object.keys(config.packs?.agentPacks ?? {}).map((name) => ({
-    line: lines.findIndex((line, index) => index >= start && line.includes(`${JSON.stringify(name)}:`)) + 1,
-    name,
-  }));
+  const start = Math.max(0, lines.findIndex((line) => line.includes('"agentPacks"')));
+  return Object.keys(config?.packs?.agentPacks ?? {}).map((name) => {
+    const key = lines.findIndex((line, index) => index >= start && line.includes(JSON.stringify(name)));
+    return { line: Math.max(key, start) + 1, name };
+  });
 }
 
 const FENCE = /^\s*(`{3,}|~{3,})\s*([\w+-]*)(.*)$/;

@@ -159,13 +159,18 @@ function describe(error: unknown): string {
 }
 
 interface Client {
+  transport: TelemetryTransport | undefined;
+  project: TelemetryConfig;
   posthog: PostHog;
   logPath: string | null;
   clock: () => Date;
 }
 
-/** One client per transport: the real one in production, and the fake a test injects. */
-const clients = new Map<TelemetryTransport | undefined, Client>();
+/**
+ * One client per transport (the real one in production, the fake a test injects) and project: a daemon outlives an edit
+ * of the settings, and what it queued before goes where it was recorded for.
+ */
+const clients: Client[] = [];
 
 function clientFor(
   deps: EmitDeps,
@@ -173,7 +178,10 @@ function clientFor(
   env: NodeJS.ProcessEnv,
   logPath: string | null,
 ): PostHog {
-  const existing = clients.get(deps.transport);
+  const existing = clients.find(
+    (client) =>
+      client.transport === deps.transport && client.project.key === project.key && client.project.host === project.host,
+  );
   if (existing) return existing.posthog;
   const clock = deps.now ?? (() => new Date());
   const client = new PostHog(project.key, {
@@ -186,7 +194,7 @@ function clientFor(
     for (const message of messages) writeLog(logPath, clock(), eventLabel(message), 'sent');
   });
   client.on('error', (error: unknown) => writeLog(logPath, clock(), 'batch', `failed ${describe(error)}`));
-  clients.set(deps.transport, { posthog: client, logPath, clock });
+  clients.push({ transport: deps.transport, project, posthog: client, logPath, clock });
   return client;
 }
 
@@ -502,7 +510,7 @@ export async function settleTelemetry(): Promise<boolean> {
   const timedOut = new Promise<'timed out'>((resolve) => {
     timer = setTimeout(() => resolve('timed out'), SETTLE_TIMEOUT_MS);
   });
-  const unsettled = new Set(clients.values());
+  const unsettled = new Set(clients);
   const flushes = [...unsettled].map((client) =>
     client.posthog.flush().finally(() => unsettled.delete(client)),
   );

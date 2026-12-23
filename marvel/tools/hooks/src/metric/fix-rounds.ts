@@ -1,6 +1,6 @@
-import { repoConfig } from '../repo/config';
+import { isReviewSummary } from '../lib/retro-collector';
+import { repoConfig, reviewBotLogin } from '../repo/config';
 
-const REVIEW_BOT_LOGINS = new Set(['github-actions', 'github-actions[bot]']);
 const FAILED_CONCLUSIONS = new Set(['FAILURE', 'TIMED_OUT']);
 const TOP_FAILING_JOBS = 15;
 
@@ -388,9 +388,10 @@ function chunks<T>(items: T[], size: number): T[][] {
 function summaryComments(pull: PullDetail): PullDetail['comments'] {
   const bot = repoConfig().reviewBot;
   if (bot === null) return [];
-  const marker = `<!-- ${bot.summaryMarker} -->`;
+  // GitHub's GraphQL API leaves `[bot]` off an app's login, and its REST API does not.
+  const app = reviewBotLogin(bot).replace('[bot]', '');
   return pull.comments.filter(
-    (comment) => REVIEW_BOT_LOGINS.has(comment.authorLogin ?? '') && comment.body.includes(marker),
+    (comment) => comment.authorLogin?.replace('[bot]', '') === app && isReviewSummary(comment.body),
   );
 }
 

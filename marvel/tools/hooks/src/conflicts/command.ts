@@ -97,6 +97,7 @@ function candidateFromRow(text: string, source: string): Candidate {
 
 /** Every lesson row a `git diff <ref>` adds to a pack's lessons.jsonl: a new row or the new side of a changed one. */
 async function changedSince(ref: string, corpus: PackLessonRef[]): Promise<Candidate[]> {
+  if (ref.startsWith('-')) throw new NotCheckedError(`"${ref}" is not a git ref`);
   const root = findProjectRoot();
   let diff: string;
   try {

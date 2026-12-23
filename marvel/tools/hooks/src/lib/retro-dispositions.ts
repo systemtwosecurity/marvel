@@ -87,9 +87,19 @@ function withoutBold(text: string): string {
   return text.split("**").join("");
 }
 
+/** Removed until none is left: taking one out of nested text can close up another. */
+function withoutComments(text: string): string {
+  let before: string;
+  do {
+    before = text;
+    text = text.replace(HTML_COMMENT, "");
+  } while (text !== before);
+  return text;
+}
+
 /** The reply as its author opens it: comments, leading emoji and bold markers removed. */
 function openingWords(body: string): string {
-  return withoutBold(body.replace(HTML_COMMENT, ""))
+  return withoutBold(withoutComments(body))
     // ASCII, not `\p{L}`: the "ℹ" that opens the False Positive template is a Unicode letter (U+2139).
     .replace(/^[^A-Za-z0-9]+/, "")
     .toLowerCase();
@@ -142,7 +152,7 @@ export function onOneLine(text: string): string {
 }
 
 function excerpt(body: string): string {
-  return onOneLine(withoutBold(body.replace(HTML_COMMENT, "")).replace(/"/g, "'")).slice(0, EXCERPT_LENGTH);
+  return onOneLine(withoutBold(withoutComments(body)).replace(/"/g, "'")).slice(0, EXCERPT_LENGTH);
 }
 
 /** The suffix a digest line carries: `=> refuted/external: "…"`, or `=> no reply`. */

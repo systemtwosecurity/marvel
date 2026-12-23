@@ -101,6 +101,9 @@ describe('parseRepoConfig', () => {
       [{ id: 'b', pattern: '^deploy (?:--dry-run|[|])$', reason: 'r' }],
       '[0]',
     ]),
+    ['editChecks', { '.R': { description: 'R' }, '.py': { description: 'Py' } }, { '.py': { description: 'Py' } }, '..R'],
+    ['editChecks', { ts: { description: 'TS' }, '.py': { description: 'Py' } }, { '.py': { description: 'Py' } }, '.ts'],
+        ['promptPathRoots', ['a/b', '.github', 'my.app'], ['.github', 'my.app'], '[0]'],
     ['editChecks', { '.ts': { fromat: 'x', description: 'TS' }, '.py': { description: 'Py' } }, { '.py': { description: 'Py' } }, '..ts'],
     ['packs.categoryKeywords', { testing: 'jest', security: ['xss'] }, { security: ['xss'] }, '.testing'],
   ])('leaves out the entry of %s that is not valid and keeps the rest', (name, value, kept, at) => {
@@ -156,6 +159,30 @@ describe('loadRepoConfig', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('keeps the settings it had when the file breaks, and reads them again once it is whole', () => {
+    write('trunk', 1_000);
+    load();
+    fs.writeFileSync(file, '<<<<<<< HEAD');
+    fs.utimesSync(file, 2_000, 2_000);
+
+    expect(load().baseBranch).toBe('trunk');
+    expect(warnings).toEqual([expect.stringContaining('could not be read, keeping the settings read before')]);
+
+    write('develop', 3_000);
+    expect(load().baseBranch).toBe('develop');
+  });
+
+  it('reads again, with the same mtime, a file it was once refused', () => {
+    write('trunk', 1_000);
+    fs.chmodSync(file, 0o000);
+    expect(load().baseBranch).toBe('main');
+    expect(load().baseBranch).toBe('main');
+    expect(warnings).toHaveLength(1);
+    fs.chmodSync(file, 0o600);
+
+    expect(load().baseBranch).toBe('trunk');
+  });
+
   it.each<[string, () => void, string]>([
     ['is missing', () => undefined, 'does not exist'],
     ['is not JSON', () => fs.writeFileSync(file, '{'), 'could not be read'],
@@ -196,9 +223,13 @@ describe('findEngineMarvelDir', () => {
     expect(findEngineMarvelDir(engine)).toBe(path.join(root, 'marvel'));
   });
 
-  it('is null for an engine outside a marvel directory', () => {
+  it('does not depend on the packs being there', () => {
     fs.rmdirSync(path.join(root, 'marvel', 'packs'));
 
-    expect(findEngineMarvelDir(engine)).toBeNull();
+    expect(findEngineMarvelDir(engine)).toBe(path.join(root, 'marvel'));
+  });
+
+  it('is null for an engine outside a tools/hooks directory', () => {
+    expect(findEngineMarvelDir(path.join(root, 'marvel', 'dist'))).toBeNull();
   });
 });

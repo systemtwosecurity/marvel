@@ -31,6 +31,8 @@
 
 set -uo pipefail
 
+# With CDPATH set, `cd` prints the directory it finds, and the paths captured below would hold it twice.
+unset CDPATH
 HOOKS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
 cd "$HOOKS_DIR" || exit 1
 

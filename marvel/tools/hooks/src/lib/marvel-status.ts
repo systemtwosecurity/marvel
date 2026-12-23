@@ -15,7 +15,7 @@ import type { SyncHookJSONOutput, UserPromptSubmitHookSpecificOutput } from '../
 import type { RunState } from '../types/implicit-marvel';
 import type { LogContext } from './logger';
 import { findRunDir, getTempDir, getSessionIdHint } from './paths';
-import { denyListProblem } from './external-rules';
+import { gateFileProblems } from './external-rules';
 import { safeReadJson } from './file-ops';
 import { EXPECTED_HOOK_EVENTS } from '../schema/settings-types';
 import { evaluateStopConditions } from './stop-policy';
@@ -201,8 +201,7 @@ export function compileMarvelHealth(): MarvelHealthResult {
   if (daemonRequired && !daemon.startsWith('running')) {
     issues.push('Required Claude daemon is not running');
   }
-  const denyList = denyListProblem({ hookType: 'marvel-status' });
-  if (denyList) issues.push(denyList);
+  issues.push(...gateFileProblems({ hookType: 'marvel-status' }));
 
   return {
     ok: issues.length === 0,
@@ -308,8 +307,7 @@ export function compileMarvelStatus(context: LogContext): SyncHookJSONOutput {
       }
     }
 
-    const denyList = denyListProblem(context);
-    if (denyList) lines.push(`Deny list: ${denyList}`);
+    for (const problem of gateFileProblems(context)) lines.push(`Settings: ${problem}`);
 
     // Stop-policy preview: surface what would happen if Stop fired right now.
     if (runDir) {

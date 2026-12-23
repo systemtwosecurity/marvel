@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { clearPackCache } from '../guardrails/pack-loader';
@@ -189,6 +189,17 @@ describe('cli conflicts', () => {
 
       expect((await runConflicts(['--since', base], { classify })).exitCode).toBe(0);
       expect(asked).toEqual([]);
+    });
+
+    it('refuses a ref git would read as an option, which can write a file', async () => {
+      commitAll();
+      const written = join(root, 'written.txt');
+
+      const { exitCode, output } = await runConflicts(['--since', `--output=${written}`], { classify: () => null });
+
+      expect(exitCode).toBe(2);
+      expect(output).toContain('is not a git ref');
+      expect(existsSync(written)).toBe(false);
     });
 
     it('exits 0 and checks nothing when no lesson changed since the ref', async () => {

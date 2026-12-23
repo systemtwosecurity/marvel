@@ -50,6 +50,12 @@ export function execGit(args: string[], cwd: string, timeoutMs = 5000): string {
   });
 }
 
+/** A ref or range a caller gave, refused when git would read it as an option (`--output=<file>` makes git write one). */
+export function gitRevision(value: string): string {
+  if (value.startsWith('-')) throw new Error(`"${value}" is not a git ref or range`);
+  return value;
+}
+
 /** `execGit` for a hook that runs in the daemon, which must not block its event loop. */
 export function execGitAsync(
   args: string[],

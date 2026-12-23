@@ -77,14 +77,15 @@ function parseMode(args: string[]): ReviewMode {
     return { type: 'verify', ...(pr ? { prNumber: parseInt(pr, 10) } : {}) };
   }
   if (rest.length === 1 && flag === '--staged') return { type: 'staged' };
-  if (rest.length === 1 && !flag.startsWith('--')) return { type: 'range', range: flag };
-  if (rest.length === 2 && !value.startsWith('--')) {
+  // One dash too: git reads `-O<file>` as an option.
+  if (rest.length === 1 && !flag.startsWith('-')) return { type: 'range', range: flag };
+  if (rest.length === 2 && !value.startsWith('-')) {
     if (flag === '--base') return { type: 'base', base: value };
     if (flag === '--range') return { type: 'range', range: value };
     if (flag === '--delta') return { type: 'range', range: `${value}..HEAD` };
   }
 
-  throw new Error(`Unknown review-context argument: ${rest.find((arg) => arg.startsWith('--')) ?? rest[1]}`);
+  throw new Error(`Unknown review-context argument: ${rest.find((arg) => arg.startsWith('-')) ?? rest[1]}`);
 }
 
 function detectBaseBranch(): string {

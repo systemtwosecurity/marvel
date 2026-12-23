@@ -38,19 +38,16 @@ left behind are what generate later review rounds.
 
 ## Anti-patterns the edit-time scanner flags
 
-Every file you Edit/Write is scanned by the PostToolUse hook (on **both** Claude and Codex: the codex-adapter maps
-`apply_patch` → per-file scan) against a small set of error-swallowing / weak-test regex rules. The scan is
-**non-blocking** (it injects a warning as context, it never denies the edit), so it's easy to ignore. Don't: a warning
-on code _you wrote this run_ is a must-fix, not advice. Avoid these up front instead of discovering them reactively.
-Source of truth (ids + exact match logic): `ANTI_PATTERN_RULES` in `marvel/tools/hooks/src/hooks/post-tool-use.ts`.
-An empty `catch {}` and a no-op `.catch(() => {})` are not scanned: leave them to the linter.
+The PostToolUse hook scans every file you Edit/Write (on **both** Claude and Codex: the codex-adapter maps
+`apply_patch` → per-file scan) against a small set of regex rules. The scan is **non-blocking** (it injects a warning as
+context, it never denies the edit), so it's easy to ignore. Don't: a warning on code _you wrote this run_ is a must-fix,
+not advice. Avoid these up front instead of discovering them reactively. Source of truth (ids + exact match logic):
+`ANTI_PATTERN_RULES` in `marvel/tools/hooks/src/hooks/post-tool-use.ts` for the built-in rule below, and `editScans` in
+`marvel/tools/hooks/src/repo/extensions.ts` for the ones this repository adds. Nothing built in looks for a swallowed
+error, so no warning does not mean that a catch block reports its failure.
 
-- **`logger-in-catch-no-report-error`** (`.ts`) — `this.logger.warn(` or `this.logger.error(` inside a catch with no
-  nearby `reportError`, wrapped calls included, reported only for calls the edit wrote. A catch that hides our own failure needs a
-  report to the error tracker, not only a log line. A catch for the caller's input, the customer's own configuration or
-  a 5xx another service already reported needs no error event: the hit is a false positive there.
 - **`weak-assertion-called-only`** (specs): `expect(x).toHaveBeenCalled()` with no argument/outcome assertion. Use
   `.toHaveBeenCalledWith(...)` so the test fails when the call is wrong.
 
-These are the mechanical tail of omission classes #1 (tests that actually fail) and #2 (swallowed errors must reach
-the error tracker): the scanner catches only what it can pattern-match; the checklist catches the rest.
+This is the mechanical tail of omission class #1 (tests that actually fail): the scanner catches only what it can
+pattern-match; the checklist catches the rest.

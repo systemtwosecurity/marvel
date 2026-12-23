@@ -81,7 +81,7 @@ For reference, here's how relevance scores are calculated:
 | Sensitive path | +20 | File matches the pack's `sensitive_paths` |
 | Path scope | +15 | File matches the pack's `applies_to` path scope (`code_paths`, `paths`, `path_globs`) |
 | Lesson claim | +15 | One of the pack's lessons claims the file through `applies_to.paths` or an evidence `files_affected` file path |
-| Extension match | +10 | File extension maps to the pack in `EXTENSION_PACK_MAP` |
+| Extension match | +10 | File extension maps to the pack in `packs.extensionPacks` of `marvel/repo.json` |
 | Reference path | +5 | File path contains a `references.code_paths` entry |
 | Recent correction | +20 | Per correction in this domain in the last 30 minutes, at most 3 |
 | Category keyword | +8 | Recent conversation mentions pack topics |

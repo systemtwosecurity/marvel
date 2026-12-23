@@ -60,7 +60,7 @@ const INPUT_LIMITS = {
   ID: 300,
   PATH: 400,
   PACK: 64,
-  SURFACE_ID: 12,
+  SURFACE_ID: 64,
 } as const;
 
 /** An id filter this repository names in `lessonSearch`. */

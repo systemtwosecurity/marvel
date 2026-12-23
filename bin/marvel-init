@@ -9,13 +9,18 @@
 # Run it from a clone of the MARVEL repository. The target defaults to the current
 # directory and must be the root of a git repository; it need not be a Node project.
 #
-# Files MARVEL owns are written and, on a later run, updated. Files that hold your
-# decisions are written once and then left alone, even if you deleted a pack: marvel/repo.json, marvel/conventions/,
-# each pack under marvel/packs/, and the lists and config.json under marvel/security/.
-# Settings are merged into .claude/settings.json, .mcp.json and .gitignore. A second run
-# with the same version changes no tracked file.
+# It copies the files git tracks in the clone. Files MARVEL owns are written and, on a later
+# run, updated. Files that hold your decisions are written once and then left alone, even if
+# you deleted a pack: marvel/repo.json, marvel/conventions/, each pack under marvel/packs/,
+# marvel/security/denylist.json and config.json, and the engine's src/repo/extensions.ts.
+# In marvel/security/allowlist.json, only the rules MARVEL shipped and you did not change are
+# updated. Settings are merged into .claude/settings.json, .mcp.json and .gitignore. Nothing is
+# written when an edit that is not committed would be lost or a symlink leads out of the
+# repository. A second run with the same version changes no tracked file.
 
 set -euo pipefail
+# With CDPATH set, cd can print the directory it enters, which would end up in SOURCE and TARGET.
+unset CDPATH
 
 usage() {
   cat <<'USAGE'
@@ -64,6 +69,8 @@ check_target() {
   local root
   root="$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" || fail "Not a git working tree: $TARGET"
   [ "$root" = "$TARGET" ] || fail "$TARGET is inside a git repository. Run this on its root: $root"
+  [ "$(git -C "$SOURCE" rev-parse --show-toplevel 2>/dev/null)" = "$SOURCE" ] \
+    || fail "$SOURCE is not a git clone. The installer copies the files git tracks there."
   [ "$TARGET" != "$SOURCE" ] || fail "The target is the MARVEL repository itself. Name the repository to install into."
   if [ -e "$TARGET/marvel" ] && [ ! -d "$TARGET/marvel/packs" ]; then
     fail "$TARGET/marvel exists and is not a MARVEL installation. MARVEL needs that directory name."
@@ -84,7 +91,7 @@ check_tools() {
   command -v pnpm >/dev/null 2>&1 || fail "pnpm is not on PATH. See https://pnpm.io/installation"
 }
 
-# Copies the files and merges the shared ones. Everything is parsed before anything is written.
+# Copies the files and merges the shared ones. Everything is read and checked before anything is written.
 install_files() {
   node --input-type=module - "$SOURCE" "$TARGET" <<'NODE'
 import { execFileSync } from 'node:child_process';
@@ -96,6 +103,7 @@ const [source, target] = process.argv.slice(2);
 const RECORD = 'marvel/.install.json';
 const SETTINGS = '.claude/settings.json';
 const MCP = '.mcp.json';
+const ALLOWLIST = 'marvel/security/allowlist.json';
 const HOOK_SCRIPT = 'marvel/tools/hooks/scripts/marvel-hook.sh';
 const MCP_SCRIPT = 'marvel/tools/hooks/scripts/marvel-mcp.sh';
 /** The exception comes first: the usual Python .gitignore has `lib/`, which would drop the engine's src/lib. */
@@ -115,27 +123,35 @@ const warn = (text) => console.error(`[marvel-init] WARNING: ${text}`);
 const inTarget = (file) => path.join(target, file);
 const hash = (content) => createHash('sha256').update(content).digest('hex');
 const list = (files) => files.map((file) => `\n    ${file}`).join('');
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const gitList = (root, args) =>
+  execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
+    .split('\0')
+    .filter(Boolean);
+
+function fail(text) {
+  console.error(`[marvel-init] ERROR: ${text}\n[marvel-init] Nothing was changed.`);
+  process.exit(1);
+}
 
 function readJson(root, file) {
   const full = path.join(root, file);
   if (!fs.existsSync(full)) return undefined;
   try {
     const value = JSON.parse(fs.readFileSync(full, 'utf8'));
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('not a JSON object');
+    if (!isObject(value)) throw new Error('not a JSON object');
     return value;
   } catch (error) {
-    console.error(`[marvel-init] ERROR: cannot read ${full}: ${error.message}. Nothing was changed.`);
-    process.exit(1);
+    return fail(`cannot read ${full}: ${error.message}`);
   }
 }
 
 /** Keeps the indentation of the file being updated, so the diff shows only the merged entries. */
-function writeJson(file, value) {
+function jsonText(file, value) {
   const full = inTarget(file);
   const existing = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
   const indent = /^([ \t]+)"/m.exec(existing)?.[1] ?? '  ';
-  fs.mkdirSync(path.dirname(full), { recursive: true });
-  fs.writeFileSync(full, `${JSON.stringify(value, null, indent)}\n`);
+  return `${JSON.stringify(value, null, indent)}\n`;
 }
 
 /** JSON with sorted keys, to compare values whatever order their keys were written in. */
@@ -147,71 +163,87 @@ function canonical(value) {
   );
 }
 
-const SKIPPED_NAMES = new Set(['node_modules', 'dist', 'coverage', '.DS_Store']);
-/** Data a used clone collects, then the engine's own tests, which a host's test runner would pick up. */
-const SKIPPED_PATHS = [
-  /^marvel\/runs(\/|$)/,
-  /^marvel\/guidance-archive\.jsonl$/,
-  /^marvel\/security\/(local\.json|.*\.jsonl)$/,
-  /^marvel\/tools\/hooks\/(src\/.*\.spec\.ts|jest\.config\.mjs)$/,
-];
-
-function filesUnder(entry) {
-  if (SKIPPED_NAMES.has(path.basename(entry)) || SKIPPED_PATHS.some((skipped) => skipped.test(entry))) return [];
-  const full = path.join(source, entry);
-  if (!fs.existsSync(full)) return [];
-  if (!fs.statSync(full).isDirectory()) return [entry];
-  return fs.readdirSync(full).sort().flatMap((name) => filesUnder(`${entry}/${name}`));
-}
+const SHIPPED_ROOTS = ['marvel', '.claude/skills', '.claude/agents', 'tools/agent-skills'];
+/** The engine's own tests, which a host's test runner would pick up. */
+const ENGINE_TEST = /^marvel\/tools\/hooks\/(src\/.*\.spec\.ts|jest\.config\.mjs)$/;
 
 const packOf = (file) => /^(marvel\/packs\/[^/]+)\//.exec(file)?.[1];
 const isAdopterFile = (file) =>
   file === 'marvel/repo.json' ||
   file.startsWith('marvel/conventions/') ||
+  file === 'marvel/tools/hooks/src/repo/extensions.ts' ||
   /^marvel\/security\/[^/]+\.json$/.test(file) ||
   packOf(file) !== undefined;
 
 const settings = readJson(target, SETTINGS);
 const mcp = readJson(target, MCP);
-const { files: previous = {}, packs: offeredPacks = [] } = readJson(target, RECORD) ?? {};
+const {
+  files: previous = {},
+  packs: offeredPacks = [],
+  allowRules: previousRules,
+} = readJson(target, RECORD) ?? {};
+const allowlist = readJson(target, ALLOWLIST);
 const template = readJson(source, SETTINGS);
 const mcpTemplate = readJson(source, MCP);
+const allowlistTemplate = readJson(source, ALLOWLIST);
 const { version } = readJson(source, 'package.json') ?? {};
-if (!template?.hooks || !mcpTemplate?.mcpServers || !version) {
-  console.error(`[marvel-init] ERROR: ${source} is not a complete MARVEL repository. Nothing was changed.`);
-  process.exit(1);
+if (!template?.hooks || !mcpTemplate?.mcpServers || !allowlistTemplate?.rules || !version) {
+  fail(`${source} is not a complete MARVEL repository`);
 }
 
-const shipped = ['marvel', '.claude/skills', '.claude/agents', 'tools/agent-skills'].flatMap(filesUnder);
+/** Settings this script would misread or crash on, checked before it writes anything. */
+function checkShapes() {
+  const absentOr = (check) => (value) => value === undefined || value === null || check(value);
+  const isHookMap = (hooks) =>
+    isObject(hooks) &&
+    Object.values(hooks).every(
+      (groups) =>
+        Array.isArray(groups) && groups.every((group) => isObject(group) && absentOr(Array.isArray)(group.hooks)),
+    );
+  const expected = [
+    [SETTINGS, 'hooks', settings?.hooks, isHookMap, 'an object with a list of hook groups for each event'],
+    [SETTINGS, 'permissions', settings?.permissions, isObject, 'an object'],
+    [SETTINGS, 'permissions.allow', settings?.permissions?.allow, Array.isArray, 'a list'],
+    [SETTINGS, 'enabledMcpjsonServers', settings?.enabledMcpjsonServers, Array.isArray, 'a list'],
+    [SETTINGS, 'disabledMcpjsonServers', settings?.disabledMcpjsonServers, Array.isArray, 'a list'],
+    [MCP, 'mcpServers', mcp?.mcpServers, isObject, 'an object'],
+    [ALLOWLIST, 'rules', allowlist?.rules, Array.isArray, 'a list'],
+  ];
+  for (const [file, key, value, check, wanted] of expected) {
+    if (!absentOr(check)(value)) fail(`"${key}" in ${inTarget(file)} is not ${wanted}`);
+  }
+}
+checkShapes();
+
+/** What git tracks in the clone, so an ignored .env or a scratch file never reaches the target. */
+const shipped = gitList(source, ['ls-files', '-z', '--', ...SHIPPED_ROOTS]).filter(
+  (file) => !ENGINE_TEST.test(file) && fs.existsSync(path.join(source, file)),
+);
+const untracked = gitList(source, ['ls-files', '-z', '--others', '--exclude-standard', '--', ...SHIPPED_ROOTS]);
 const packs = [...new Set(shipped.map(packOf).filter(Boolean))];
 /** Packs to leave alone: the adopter has one, or was given it once and deleted it. */
 const settledPacks = new Set(packs.filter((pack) => offeredPacks.includes(pack) || fs.existsSync(inTarget(pack))));
 
-function write(file) {
-  const from = path.join(source, file);
-  const to = inTarget(file);
-  fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.writeFileSync(to, fs.readFileSync(from));
-  fs.chmodSync(to, fs.statSync(from).mode & 0o777);
+function write(file, content, mode) {
+  const full = inTarget(file);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content);
+  if (mode !== undefined) fs.chmodSync(full, mode);
 }
 
-function copyFiles() {
+function planFiles() {
   const record = {};
-  const written = [];
+  const toWrite = [];
   const conflicts = [];
-  const overwritten = [];
+  const replaced = [];
   for (const file of shipped) {
-    const content = fs.readFileSync(path.join(source, file));
     const exists = fs.existsSync(inTarget(file));
     if (isAdopterFile(file)) {
-      if (!exists && !settledPacks.has(packOf(file))) {
-        write(file);
-        written.push(file);
-      }
+      if (!exists && !settledPacks.has(packOf(file))) toWrite.push(file);
       continue;
     }
     const current = exists ? hash(fs.readFileSync(inTarget(file))) : undefined;
-    const wanted = hash(content);
+    const wanted = hash(fs.readFileSync(path.join(source, file)));
     if (exists && current !== wanted && current !== previous[file]) {
       // Everything under marvel/ is MARVEL's. A skill or an agent of the same name may be the host's.
       if (!file.startsWith('marvel/')) {
@@ -219,35 +251,86 @@ function copyFiles() {
         if (previous[file]) record[file] = previous[file];
         continue;
       }
-      if (previous[file]) overwritten.push(file);
+      replaced.push(file);
     }
     record[file] = wanted;
-    if (current !== wanted) {
-      write(file);
-      written.push(file);
-    }
+    if (current !== wanted) toWrite.push(file);
   }
-  return { record, written, conflicts, overwritten };
+  return { record, toWrite, conflicts, replaced };
 }
 
-/** Deletes files an earlier version installed and this one no longer has, unless they were edited. */
-function removeObsolete() {
+/** Files an earlier version installed and this one no longer has, unless they were edited. */
+function planRemovals() {
   const current = new Set(shipped);
-  const removed = [];
-  for (const [file, installed] of Object.entries(previous)) {
+  return Object.entries(previous).flatMap(([file, installed]) => {
     const owned = /^(marvel|\.claude\/skills|\.claude\/agents|tools\/agent-skills)\//.test(file);
-    if (!owned || path.posix.normalize(file) !== file || current.has(file) || !fs.existsSync(inTarget(file))) continue;
-    if (hash(fs.readFileSync(inTarget(file))) !== installed) {
-      warn(`${file} is no longer part of MARVEL. It has local edits, so it was left in place.`);
-      continue;
-    }
-    fs.rmSync(inTarget(file));
-    removed.push(file);
-    for (let dir = path.dirname(file); dir !== '.' && fs.readdirSync(inTarget(dir)).length === 0; dir = path.dirname(dir)) {
-      fs.rmdirSync(inTarget(dir));
-    }
+    if (!owned || path.posix.normalize(file) !== file || current.has(file) || !fs.existsSync(inTarget(file))) return [];
+    if (hash(fs.readFileSync(inTarget(file))) === installed) return [file];
+    warn(`${file} is no longer part of MARVEL. It has local edits, so it was left in place.`);
+    return [];
+  });
+}
+
+function remove(file) {
+  fs.rmSync(inTarget(file));
+  for (let dir = path.dirname(file); dir !== '.' && fs.readdirSync(inTarget(dir)).length === 0; dir = path.dirname(dir)) {
+    fs.rmdirSync(inTarget(dir));
   }
-  return removed;
+}
+
+/** The files whose content on disk is not in HEAD, so writing over them would lose it. */
+function notCommitted(files) {
+  if (files.length === 0) return [];
+  try {
+    const committed = new Set(gitList(target, ['ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...files]));
+    const changed = new Set(gitList(target, ['diff', '--no-ext-diff', '--name-only', '-z', 'HEAD', '--', ...files]));
+    return files.filter((file) => !committed.has(file) || changed.has(file));
+  } catch {
+    return files; // No commit yet.
+  }
+}
+
+/** Whether a symlink in the path, or a dangling one, makes a write to the file land outside the repository. */
+function leavesTarget(file) {
+  let existing = inTarget(file);
+  while (!fs.lstatSync(existing, { throwIfNoEntry: false })) existing = path.dirname(existing);
+  try {
+    const real = fs.realpathSync(existing);
+    return real !== target && !real.startsWith(target + path.sep);
+  } catch {
+    return true;
+  }
+}
+
+const ruleHash = (rule) => hash(canonical(rule));
+
+/**
+ * MARVEL's allow rules share a file with the adopter's. A rule still as MARVEL installed it follows the new
+ * version, so a rule that is tightened or withdrawn takes effect; an edited or deleted one stays as it is.
+ */
+function mergeAllowRules() {
+  if (!Array.isArray(allowlist?.rules)) return undefined;
+  const wanted = new Map(allowlistTemplate.rules.map((rule) => [rule.id, rule]));
+  const kept = [];
+  const rules = allowlist.rules.flatMap((rule) => {
+    const next = wanted.get(rule?.id);
+    if (next && ruleHash(next) === ruleHash(rule)) return [rule];
+    if (previousRules?.[rule?.id] === ruleHash(rule)) return next ? [next] : [];
+    if (next && previousRules?.[rule.id] !== ruleHash(next)) kept.push(rule.id);
+    return [rule];
+  });
+  if (previousRules) {
+    const present = new Set(allowlist.rules.map((rule) => rule?.id));
+    rules.push(...allowlistTemplate.rules.filter(({ id }) => !present.has(id) && !(id in previousRules)));
+  }
+  if (kept.length > 0) {
+    warn(`These rules in ${ALLOWLIST} differ from MARVEL's and were kept. Compare them with ${path.join(source, ALLOWLIST)}:${list(kept)}`);
+  }
+  const merged = { ...allowlist, rules };
+  if (canonical(merged) === canonical(allowlist)) return undefined;
+  return canonical(merged) === canonical(allowlistTemplate)
+    ? fs.readFileSync(path.join(source, ALLOWLIST), 'utf8')
+    : jsonText(ALLOWLIST, merged);
 }
 
 const isMarvelHook = (hook) => typeof hook?.command === 'string' && hook.command.includes(HOOK_SCRIPT);
@@ -282,27 +365,22 @@ function mergeHooks(existing) {
   return merged;
 }
 
-const union = (existing = [], added = []) => [...existing, ...added.filter((entry) => !existing.includes(entry))];
+const union = (existing, added) => [...existing, ...added.filter((entry) => !existing.includes(entry))];
 
 function mergeSettings() {
-  if (settings === undefined) {
-    writeJson(SETTINGS, template);
-    return true;
-  }
+  if (settings === undefined) return jsonText(SETTINGS, template);
   const merged = { ...settings, hooks: mergeHooks(settings.hooks ?? {}) };
   const servers = template.enabledMcpjsonServers.filter(
     (server) => !(settings.disabledMcpjsonServers ?? []).includes(server),
   );
   if (!settings.enableAllProjectMcpServers && servers.length > 0) {
-    merged.enabledMcpjsonServers = union(settings.enabledMcpjsonServers, servers);
+    merged.enabledMcpjsonServers = union(settings.enabledMcpjsonServers ?? [], servers);
   }
   merged.permissions = {
     ...settings.permissions,
-    allow: union(settings.permissions?.allow, template.permissions.allow),
+    allow: union(settings.permissions?.allow ?? [], template.permissions.allow),
   };
-  if (canonical(merged) === canonical(settings)) return false;
-  writeJson(SETTINGS, merged);
-  return true;
+  return canonical(merged) === canonical(settings) ? undefined : jsonText(SETTINGS, merged);
 }
 
 function mergeMcp() {
@@ -316,9 +394,7 @@ function mergeMcp() {
     servers[name] = existing ? { ...existing, command: server.command } : server;
   }
   const merged = { ...mcp, mcpServers: servers };
-  if (mcp && canonical(merged) === canonical(mcp)) return false;
-  writeJson(MCP, merged);
-  return true;
+  return mcp && canonical(merged) === canonical(mcp) ? undefined : jsonText(MCP, merged);
 }
 
 function mergeGitignore() {
@@ -326,10 +402,9 @@ function mergeGitignore() {
   const existing = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
   const present = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
   const missing = GITIGNORE_LINES.filter((line) => !present.has(line));
-  if (missing.length === 0) return false;
+  if (missing.length === 0) return undefined;
   const separator = existing === '' ? '' : existing.endsWith('\n') ? '\n' : '\n\n';
-  fs.writeFileSync(file, `${existing}${separator}# MARVEL runtime data\n${missing.join('\n')}\n`);
-  return true;
+  return `${existing}${separator}# MARVEL runtime data\n${missing.join('\n')}\n`;
 }
 
 /** A host rule can leave part of MARVEL out of every commit, so a teammate's clone would be broken. */
@@ -354,19 +429,46 @@ function warnAboutIgnoredFiles(files) {
   warn(`git ignores files MARVEL needs, so a commit would leave them out. Add exceptions for these rules:${list(lines)}`);
 }
 
-const { record, written, conflicts, overwritten } = copyFiles();
-const removed = removeObsolete();
-const nextRecord = { version, packs: [...new Set([...offeredPacks, ...packs])], files: record };
-if (canonical(readJson(target, RECORD) ?? null) !== canonical(nextRecord)) writeJson(RECORD, nextRecord);
+const { record, toWrite, conflicts, replaced } = planFiles();
+const removals = planRemovals();
 const merged = [
   [SETTINGS, mergeSettings()],
   [MCP, mergeMcp()],
   ['.gitignore', mergeGitignore()],
-].filter(([, changed]) => changed);
+  [ALLOWLIST, mergeAllowRules()],
+].filter(([, content]) => content !== undefined);
+const nextRecord = {
+  version,
+  packs: [...new Set([...offeredPacks, ...packs])],
+  files: record,
+  allowRules: Object.fromEntries(allowlistTemplate.rules.map((rule) => [rule.id, ruleHash(rule)])),
+};
 
-info(`MARVEL ${version}: ${written.length} files written, ${removed.length} removed.`);
+const linked = [RECORD, ...toWrite, ...removals, ...merged.map(([file]) => file)].filter(leavesTarget);
+if (linked.length > 0) {
+  fail(`a symlink leads out of the repository at these paths, so writing them would change files elsewhere. Replace the links with files:${list(linked)}`);
+}
+const unsaved = notCommitted(replaced);
+if (unsaved.length > 0) {
+  fail(`these files of MARVEL's have edits that are not committed, and an update replaces them. Commit or undo the edits, then run this again:${list(unsaved)}`);
+}
+
+for (const file of toWrite) {
+  const from = path.join(source, file);
+  write(file, fs.readFileSync(from), fs.statSync(from).mode & 0o777);
+}
+removals.forEach(remove);
+for (const [file, content] of merged) write(file, content);
+if (canonical(readJson(target, RECORD) ?? null) !== canonical(nextRecord)) write(RECORD, jsonText(RECORD, nextRecord));
+
+info(`MARVEL ${version}: ${toWrite.length} files written, ${removals.length} removed.`);
 if (merged.length > 0) info(`Merged into ${merged.map(([file]) => file).join(', ')}.`);
-if (overwritten.length > 0) warn(`Replaced files you had edited; your version is in git:${list(overwritten)}`);
+if (untracked.length > 0) {
+  warn(`These files in ${source} were not installed, because git does not track them there:${list(untracked)}`);
+}
+if (replaced.length > 0) {
+  warn(`Replaced files that were not as MARVEL installed them. Your version of each is in your last commit:${list(replaced)}`);
+}
 if (conflicts.length > 0) {
   warn(`These files differ from MARVEL's and were kept. Move yours, then run this again to get MARVEL's:${list(conflicts)}`);
 }
@@ -376,7 +478,7 @@ if (fs.existsSync(inTarget('.claude/commands'))) {
     warn(`MARVEL's commands are now skills. Delete the old command files:${list(old.map((name) => `.claude/commands/${name}`))}`);
   }
 }
-warnAboutIgnoredFiles([RECORD, ...shipped.filter((file) => fs.existsSync(inTarget(file)))]);
+warnAboutIgnoredFiles([RECORD, SETTINGS, MCP, ...shipped.filter((file) => fs.existsSync(inTarget(file)))]);
 NODE
 }
 

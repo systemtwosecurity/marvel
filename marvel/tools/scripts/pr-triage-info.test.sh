@@ -60,7 +60,8 @@ case "$1 $2" in
     ]]'
     ;;
   "pr checks")
-    printf '%s\n' '[{"name":"test","state":"SUCCESS","bucket":"pass"}]' | jq -r "$JQ_FILTER"
+    printf '%s\n' '[{"name":"test","state":"SUCCESS","bucket":"pass"}]' |
+      jq --arg name "${GH_PENDING:-}" 'if $name == "" then . else . + [{name: $name, state: "PENDING", bucket: "pending"}] end' | jq -r "$JQ_FILTER"
     ;;
   "api graphql")
     if [[ "$*" == *"pullRequest(number: 42)"* ]]; then
@@ -277,6 +278,41 @@ assert_usage_error pr-triage-watch.sh 42
 assert_usage_error pr-triage-watch.sh ''
 assert_usage_error pr-triage-watch.sh --after-push 42
 
+
+# --- settings the scripts cannot use ---------------------------------------------
+assert_refused() {
+  local expected="$1" out rc=0
+  out=$(PATH="$TMP_DIR:$PATH" bash "$SCRIPT_DIR/pr-triage-info.sh" 42 2>&1 >/dev/null) || rc=$?
+  [[ "$rc" == 1 && "$out" == *"$expected"* ]] || { echo "FAIL: expected exit 1 naming '$expected', got $rc: $out" >&2; exit 1; }
+}
+cp "$TMP_DIR/repo.json" "$TMP_DIR/repo.saved.json"
+printf '{"reviewBot": {"summaryMarker": "x"},}\n' >"$TMP_DIR/repo.json"
+assert_refused 'is not valid JSON'
+printf '{"reviewBot": {"summaryMarker": "x"}}\n' >"$TMP_DIR/repo.json"
+assert_refused 'lacks sessionMarker'
+
+# --- the bot's account and ignored authors ---------------------------------------
+jq '.reviewBot.login = "reviewer"' "$TMP_DIR/repo.saved.json" >"$TMP_DIR/repo.json"
+OUTPUT=$(PATH="$TMP_DIR:$PATH" bash "$SCRIPT_DIR/pr-triage-info.sh" 42)
+assert_contains 'BLOCKING_FINDINGS: 0'
+jq '.prComments.ignoreAuthors = ["REVIEW"]' "$TMP_DIR/repo.saved.json" >"$TMP_DIR/repo.json"
+OUTPUT=$(PATH="$TMP_DIR:$PATH" bash "$SCRIPT_DIR/pr-triage-info.sh" 42)
+assert_contains 'UNPROCESSED_COMMENTS: 0'
+
+# --- ci.ignorablePending ---------------------------------------------------------
+watch_with_ignorable() {
+  jq --arg pattern "$1" '.ci.ignorablePending = $pattern' "$TMP_DIR/repo.saved.json" >"$TMP_DIR/repo.json"
+  WATCHED=$(GH_PENDING='slow lint' GH_BRANCH_PR=42 PR_TRIAGE_LEDGER_DIR="$TMP_DIR/ledger" PATH="$TMP_DIR:$PATH" \
+    bash "$SCRIPT_DIR/pr-triage-watch.sh" 2>&1) || true
+}
+for PATTERN in '.' '\w' '[A-Za-z]'; do
+  watch_with_ignorable "$PATTERN"
+  [[ "$WATCHED" == *"it matches any check name"* && "$WATCHED" != *"treating as settled"* ]] || { echo "FAIL: '$PATTERN' let a running check pass: $WATCHED" >&2; exit 1; }
+done
+watch_with_ignorable '('
+[[ "$WATCHED" == *"not a pattern jq can read"* && "$WATCHED" != *"treating as settled"* ]] || { echo "FAIL: a broken pattern let a running check pass" >&2; exit 1; }
+watch_with_ignorable '^(?!CI$)slow '
+[[ "$WATCHED" == *"treating as settled"* ]] || { echo "FAIL: a lookahead pattern did not match its check: $WATCHED" >&2; exit 1; }
 
 # Without a review bot in the settings, no comment is read as its summary.
 printf '{"reviewBot": null}\n' >"$TMP_DIR/repo.json"

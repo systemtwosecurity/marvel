@@ -34,6 +34,8 @@
 
 set -uo pipefail
 
+# With CDPATH set, `cd` prints the directory it finds, and the paths captured below would hold it twice.
+unset CDPATH
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AFTER_PUSH=0
 case "$#:${1:-}" in
@@ -85,13 +87,20 @@ fi
 # posted for a run that never reports back. When ONLY these remain, treat the run as settled instead of
 # blocking forever.
 # `ci.ignorablePending` of marvel/repo.json names them; without it no check is ignored.
-IGNORABLE_PENDING_REGEX=$(jq -r '.ci.ignorablePending // empty' "${MARVEL_REPO_CONFIG:-$(dirname "${BASH_SOURCE[0]}")/../../repo.json}" 2>/dev/null || true)
+# jq matches it, since it is written for the same kind of engine: `grep -E` rejects a lookahead.
+IGNORABLE_PENDING=$(jq -r '.ci.ignorablePending // empty' "${MARVEL_REPO_CONFIG:-$(dirname "${BASH_SOURCE[0]}")/../../repo.json}" 2>/dev/null || true)
+# The check names on stdin that match.
+ignorable() {
+  [ -z "$IGNORABLE_PENDING" ] || jq -Rr --arg pattern "$IGNORABLE_PENDING" 'select(test($pattern))'
+}
 # A pattern any name satisfies would report CLEAN over checks that are still running.
-if printf '%s\n' '' '~' | grep -Eq -e "$IGNORABLE_PENDING_REGEX"; then
-  [ -n "$IGNORABLE_PENDING_REGEX" ] && echo "Ignoring ci.ignorablePending '$IGNORABLE_PENDING_REGEX': it matches any check name" >&2
-  IGNORABLE_PENDING_REGEX=''
+if ! printf '%s\n' '' '~' zq7 ZQ7 7 | ignorable >/dev/null 2>&1; then
+  echo "Ignoring ci.ignorablePending '$IGNORABLE_PENDING': it is not a pattern jq can read" >&2
+  IGNORABLE_PENDING=''
+elif [ "$(printf '%s\n' '' '~' zq7 ZQ7 7 | ignorable | wc -l)" -gt 0 ]; then
+  echo "Ignoring ci.ignorablePending '$IGNORABLE_PENDING': it matches any check name" >&2
+  IGNORABLE_PENDING=''
 fi
-IGNORABLE_PENDING_REGEX="${IGNORABLE_PENDING_REGEX:-a^}"
 
 # Block until every check settles, except that we stop waiting once the only
 # pending checks left are the known-hung ones above. (`gh pr checks --watch`
@@ -101,8 +110,7 @@ while :; do
   PENDING_NAMES=$(gh pr checks "$PR_NUM" --json name,bucket \
     --jq '.[] | select(.bucket == "pending") | .name' 2>/dev/null || true)
   [ -z "$PENDING_NAMES" ] && break
-  NON_IGNORABLE=$(echo "$PENDING_NAMES" | grep -Ev -e "$IGNORABLE_PENDING_REGEX" || true)
-  if [ -z "$NON_IGNORABLE" ]; then
+  if [ "$(echo "$PENDING_NAMES" | wc -l)" -eq "$(echo "$PENDING_NAMES" | ignorable | wc -l)" ]; then
     echo "Only known-hung check(s) still pending — treating as settled:"
     while IFS= read -r name; do echo "  - $name"; done <<<"$PENDING_NAMES"
     break
@@ -196,7 +204,7 @@ fi
 # recount from the same source the info script used so the names align.
 IGNORED_PENDING=$(gh pr checks "$PR_NUM" --json name,bucket \
   --jq '.[] | select(.bucket == "pending") | .name' 2>/dev/null \
-  | grep -Ec -e "$IGNORABLE_PENDING_REGEX" || true)
+  | ignorable | wc -l | tr -d ' ')
 IGNORED_PENDING=${IGNORED_PENDING:-0}
 CI_PENDING_EFFECTIVE=$((CI_PENDING - IGNORED_PENDING))
 [ "$CI_PENDING_EFFECTIVE" -lt 0 ] && CI_PENDING_EFFECTIVE=0

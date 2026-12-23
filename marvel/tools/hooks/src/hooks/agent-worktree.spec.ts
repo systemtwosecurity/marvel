@@ -209,6 +209,28 @@ describe("agent-worktree.sh — fallback (no managed layout)", () => {
     rmSync(checkoutOf(script), { recursive: true, force: true });
   });
 
+  it("reads the script and its flag from worktreeScripts alone, and drops a flag that is not one", () => {
+    const script = engineWith({
+      packs: { categoryAlias: { install: "setup", installFlag: "--other" } },
+      worktreeScripts: { install: "setup/install.sh", installFlag: "/tmp/other" },
+    });
+    const calls = path.join(repo, "install-calls.log");
+    const install = path.join(checkoutOf(script), "setup", "install.sh");
+    mkdirSync(path.dirname(install));
+    writeFileSync(install, `#!/usr/bin/env bash\necho "$*" >> "${calls}"\n`);
+    chmodSync(install, 0o755);
+
+    const r = spawnSync("bash", [script, "create"], {
+      input: JSON.stringify({ name: "agent-scoped" }),
+      encoding: "utf-8",
+      env: { ...ENV, CLAUDE_PROJECT_DIR: repo },
+    });
+
+    expect(readFileSync(calls, "utf-8")).toBe(`${r.stdout.trim()}\n`);
+    expect(r.stderr).toContain("refusing worktreeScripts.installFlag '/tmp/other'");
+    rmSync(checkoutOf(script), { recursive: true, force: true });
+  });
+
   it.each(["../outside.sh", "setup/../../outside.sh", "/tmp/outside.sh"])("runs no script outside the repository: %s", (install) => {
     const script = engineWith({ worktreeScripts: { install } });
     const calls = path.join(repo, "outside-calls.log");

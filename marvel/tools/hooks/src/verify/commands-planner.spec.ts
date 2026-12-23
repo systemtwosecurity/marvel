@@ -98,6 +98,65 @@ describe('verify with the commands in repo.json', () => {
     expect(await check()).toContain('receipt: verified');
   });
 
+  it.each([
+    ['**/*.js', 'package.json'],
+    ['**/*.ts', 'site/a.tsx'],
+    ['src/**', 'apps/x/src/a.ts'],
+    ['*.ts', 'site/a.ts'],
+  ])('does not hand a tool a file its glob does not name whole: %s, %s', async (glob, file) => {
+    const root = repo();
+    put(root, file, 'new\n');
+
+    const { ran } = await verify(root, [{ name: 'lint', command: ['lint'], files: [glob], appendFiles: true }]);
+
+    expect(ran.join(' ').split(' ')).not.toContain(file);
+  });
+
+  it('covers a file one of the braces of a glob names, in a dot directory too', async () => {
+    const root = repo();
+    put(root, '.site/b.tsx', 'new\n');
+
+    const { ran } = await verify(root, [{ name: 'lint', command: ['lint'], files: ['**/*.{ts,tsx}'], appendFiles: true }]);
+
+    expect(ran).toEqual(['lint .site/b.tsx apps/site/a.ts']);
+  });
+
+  it('refuses a named check that has nothing to run on, and writes no receipt', async () => {
+    const commands: VerifyCommand[] = [{ name: 'lint', command: ['eslint'], files: ['**/*.vue'], appendFiles: true }];
+
+    const { code, err, ran, receipt } = await verify(repo(), commands, ['lint']);
+
+    expect({ code, ran, receipt }).toEqual({ code: 1, ran: [], receipt: undefined });
+    expect(err).toContain('NOT VERIFIED; lint has nothing to run on');
+  });
+
+  it('gives a tool a file named like an option as a path', async () => {
+    const root = repo();
+    put(root, '--config=x.ts', 'new\n');
+
+    const { ran } = await verify(root, COMMANDS.slice(1, 2));
+
+    expect(ran).toEqual(['eslint --quiet ./--config=x.ts apps/site/a.ts']);
+  });
+
+  it('refuses to verify, and to call a receipt complete, when a configured check could not be read', async () => {
+    const root = repo();
+    await verify(root, COMMANDS);
+    let out = '';
+    const options = {
+      cwd: root,
+      planner: commandsPlanner(() => COMMANDS, () => 'verify.commands[1] is not valid; leaving it out'),
+      runTool: () => Promise.reject(new Error('ran a check')),
+      write: (text: string) => (out += text),
+      writeError: (text: string) => (out += text),
+    };
+
+    expect(await runVerify([], options)).toBe(1);
+    expect(out).toContain('NOT VERIFIED; the configured checks cannot all be read: verify.commands[1] is not valid');
+    await runReceiptCheck([git(root, 'rev-parse', 'HEAD')], options);
+    expect(out).toContain('receipt: unchecked');
+  });
+
   it('exits 1 and writes no receipt when a command fails', async () => {
     const { code, receipt, check } = await verify(repo(), COMMANDS, [], 'make test');
 

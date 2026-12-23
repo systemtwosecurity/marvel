@@ -12,9 +12,10 @@
  * Auth: uses `CLAUDE_CODE_OAUTH_TOKEN` from the environment when present —
  * subscription-billed against the Max/Pro plan that issued the token via
  * `claude setup-token`. `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` take
- * precedence in the SDK's selection order, so the daemon's environment must
- * have those unset (or unset them at start). We do not unset them here —
- * mutating env in-process would race with concurrent SDK consumers.
+ * precedence in the SDK's selection order, so `applyOAuthEnv` drops them from
+ * the child's environment. That environment is a copy:
+ * `process.env` stays as it is, since changing it would race with concurrent
+ * SDK consumers.
  *
  * Persistence: one `query()` call lives for the daemon's lifetime. We stream
  * user messages into it via a writable async iterable; the SDK keeps the

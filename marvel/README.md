@@ -33,17 +33,23 @@ Write that names a file.
 
 ## Set up this repository
 
-| File                                                             | Holds                                                                            |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `conventions/README.md`                                          | Facts every skill and agent needs: tracker, tasks, tests, pull requests          |
-| `conventions/skills/<skill>.md`, `conventions/agents/<agent>.md` | What one skill or agent does differently here                                    |
-| `repo.json`                                                      | Settings the engine reads: base branch, verify commands, pack maps, telemetry    |
-| `packs/`                                                         | Your lessons                                                                     |
-| `security/allowlist.json`, `security/denylist.json`              | Rules for shell commands, added to the built-in ones                             |
-| `security/config.json`                                           | The LLM evaluator: on or off, model, limits                                      |
-| `security/local.json`                                            | Your own overrides (`allowRules`, `denyRules`, `agentEvaluator`). Git ignores it |
+| File                                                             | Holds                                                                                    |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `conventions/README.md`                                          | Facts every skill and agent needs: tracker, tasks, tests, pull requests                  |
+| `conventions/skills/<skill>.md`, `conventions/agents/<agent>.md` | What one skill or agent does differently here                                            |
+| `repo.json`                                                      | Settings the engine reads: base branch, verify commands, pack maps, telemetry            |
+| `packs/`                                                         | Your lessons                                                                             |
+| `security/allowlist.json`, `security/denylist.json`              | Rules for shell commands, added to the built-in ones                                     |
+| `security/config.json`                                           | The LLM evaluator: on or off, model, limits                                              |
+| `tools/hooks/src/repo/extensions.ts`                             | Your own edit gates, nudges, scans and verify planner. Rebuild the engine after a change |
+| `security/local.json`                                            | Your own overrides (`allowRules`, `denyRules`, `agentEvaluator`). Git ignores it         |
 
-An update of MARVEL leaves all of these alone. It replaces everything else it installed.
+An update of MARVEL leaves these alone, with one exception: in `security/allowlist.json` it updates the rules it shipped
+and you did not change. It also keeps a skill or an agent you edited, and names it. It replaces the other files it
+installed under `marvel/`.
+
+A rule in `security/denylist.json` needs an id of its own: one that reuses the id of a built-in rule is ignored, so a
+built-in deny rule cannot be loosened there. The list may be empty.
 
 ## Knowledge packs
 
@@ -141,9 +147,24 @@ These happen only when you or a skill run them:
 - `marvel conflicts`, which the skills that add lessons use, sends the new lesson and similar ones to Claude through
   `claude -p` to find contradictions.
 - `marvel metric`, `marvel dispositions` and the pull request scripts read GitHub through `gh` or the GitHub API.
+- `marvel proposals`, which `/marvel-reflect` can use, reads the past week's events back from the analytics project you
+  configured, with the key in `POSTHOG_MARVEL_API_KEY`.
 - `marvel sync` downloads newer versions of skills copied from other repositories.
 
-**Telemetry.** `telemetry` in `repo.json` is `null`. If you set it to an analytics project of your own, MARVEL sends
-that project events about stops, injected lessons, corrections and pack changes, with your GitHub login or a hash of
-your git email. A correction event contains the text of the prompt after the scrubber, so tell your team before you turn
-it on. `MARVEL_TELEMETRY=0` in a person's environment turns it off for them.
+**Telemetry.** `telemetry` in `repo.json` is `null`, and nothing is sent. If you set it to an analytics project of your
+own, MARVEL sends that project these events. The first three carry free text, after the scrubber:
+
+| Event                       | What it sends                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `marvel_correction`         | **The text of a prompt that corrected the agent**, up to 10,240 characters, with the skill, stage and model           |
+| `marvel_lesson_searched`    | **The text of a lesson search**, up to 500 characters, the ids of the lessons found, counts and duration              |
+| `marvel_stop`               | The rule that stopped a push or a CI run, what was done about it, and up to 500 characters of detail                  |
+| `marvel_lesson_injected`    | The id and pack of a lesson, and what brought it up                                                                   |
+| `marvel_pack_changed`       | The pack or skill that `/marvel-reflect` or `/marvel-teach` changed                                                   |
+| `marvel_review_disposition` | From `marvel dispositions`: repository, pull request and comment numbers, who replied, and what became of the finding |
+| `marvel_scrub`              | How many secrets of each kind the scrubber replaced in a text it sent                                                 |
+| `marvel_mcp_started`        | That the lesson-search server started, how long it took, whether it was built first, and why the last start failed    |
+| `marvel_mcp_stopped`        | That it stopped, why, how long it ran and how many calls it answered                                                  |
+
+Every event also carries your GitHub login, or a hash of your git email when there is none, the commit, and which agent
+was running. Tell your team before you turn it on. `MARVEL_TELEMETRY=0` in a person's environment turns it off for them.
