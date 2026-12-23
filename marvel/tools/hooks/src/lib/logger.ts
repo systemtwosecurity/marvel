@@ -1,6 +1,3 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * MARVEL Hooks Logging
  *
@@ -9,8 +6,10 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { findMarvelRoot, findRunDir, getTempDir } from "./paths.js";
-import { redactSensitive } from "./redact.js";
+import { findMarvelRoot, findRunDir, getTempDir, getSessionIdHint, getRequestHints } from "./paths";
+import { redactSensitive } from "./redact";
+import { recordHookFailure, type HookFailureRecord } from './hook-health';
+import { recallRunDir } from './resolve-context';
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 
@@ -72,7 +71,7 @@ function resolveLogPath(): string | null {
     return cachedLogPath;
   }
 
-  const runDir = findRunDir();
+  const runDir = findRunDir(getSessionIdHint());
   if (runDir) {
     cachedLogPath = path.join(runDir, "hooks.log");
     return cachedLogPath;
@@ -127,8 +126,7 @@ export function generateRequestId(): string {
 
 export function buildHookContext(
   hookType: string,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  input?: any,
+  input?: { hook_event_name?: unknown; session_id?: unknown; tool_name?: unknown; tool_input?: unknown },
   extra?: Partial<LogContext>
 ): LogContext {
   const rawToolInput = input?.tool_input;
@@ -145,17 +143,19 @@ export function buildHookContext(
   const command = extractToolString(toolInput, "command");
   const pattern = extractToolString(toolInput, "pattern");
 
-  const sessionId =
+  const hints = getRequestHints();
+  const sessionId: string | undefined =
     (typeof input?.session_id === "string" ? input.session_id : undefined) ||
-    process.env.MARVEL_SESSION_ID;
+    (hints.via === 'daemon' ? hints.sessionId : process.env.MARVEL_SESSION_ID);
+  const runDir = recallRunDir(sessionId);
   const toolName =
     typeof input?.tool_name === "string" ? input.tool_name : undefined;
 
   const context: LogContext = {
     hookType,
     sessionId,
-    runId: process.env.MARVEL_RUN_ID,
-    requestId: process.env.MARVEL_REQUEST_ID,
+    runId: runDir ? path.basename(runDir) : undefined,
+    requestId: hints.requestId ?? process.env.MARVEL_REQUEST_ID,
     toolName,
     filePath: filePath ? summarizeValue(filePath) : undefined,
     command: command ? summarizeValue(redactSensitive(command)) : undefined,
@@ -203,13 +203,13 @@ export function logError(
   message: string,
   error?: unknown,
   context?: LogContext
-): void {
+): HookFailureRecord | undefined {
   const errorInfo: LogError | undefined =
     error === undefined
       ? undefined
       : error instanceof Error
       ? { name: error.name, message: error.message, stack: error.stack }
-      : { message: String(error) };
+      : { message: typeof error === 'string' ? error : JSON.stringify(error) };
 
   writeLog({
     timestamp: new Date().toISOString(),
@@ -217,5 +217,13 @@ export function logError(
     message,
     context,
     error: errorInfo,
+  });
+
+  if (!context?.hookType) return undefined;
+  return recordHookFailure({
+    runDir: findRunDir(context.sessionId),
+    hookType: context.hookType,
+    phase: message,
+    error: error ?? message,
   });
 }

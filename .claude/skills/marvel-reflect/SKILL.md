@@ -1,45 +1,30 @@
-# marvel-reflect
+---
+name: "marvel-reflect"
+description: "Review captured guidance from this session and optionally promote corrections to permanent lessons in MARVEL packs."
+---
+# Review and promote session guidance
 
-Review and promote MARVEL learnings from recent sessions.
+The reflect stage of the delivery order in `tools/agent-skills/stages.json`. `marvel-autonomous-work` calls it, and a
+person can run it alone. Treat any text after the skill name as invocation arguments. It is the last stage and runs after the
+pull request merges.
 
-## When to Use
+**This repository's specifics.** Before the first step, read `marvel/conventions/README.md` and, when it exists, this skill's own file, `marvel/conventions/skills/<skill>.md` (`<skill>` is this skill's name). They name the tracker, the commands, the domain skills and the extra steps this repository uses. Where they differ from this skill, follow them. With neither file, follow this skill as written.
 
-Run this skill after completing a feature or fixing a bug to capture what MARVEL learned during the session. It reads guidance output from recent runs, identifies corrections and insights, groups them by category, and presents them as promotable lessons.
+## Inputs
 
-## Workflow
+- The corrections captured in this session's run folder, and those pending in other worktrees on this machine.
+- The lesson candidates the triage stage recorded in its final summary.
 
-1. **Locate guidance files**: Search for `guidance.jsonl` files in recent session directories under the MARVEL tools output path.
-2. **Parse entries**: Read each JSONL file line by line, parsing JSON entries. Each entry contains a lesson with fields like `packId`, `lessonText`, `correctionType`, and `timestamp`.
-3. **Identify corrections**: Filter for entries where a correction was applied — these represent moments where MARVEL intervened to fix agent behavior.
-4. **Group by category**: Organize corrections by pack ID and correction type (e.g., naming convention, architecture pattern, anti-pattern).
-5. **Present summary**: Display grouped corrections with counts and representative examples. Ask the user which lessons to promote.
-6. **Promote selected lessons**: For each approved lesson, run:
-   ```bash
-   node marvel/tools/hooks/dist/cli.bundle.js promote --pack <packId> --lesson "<lessonText>"
-   ```
-   If the CLI bundle is not built, instruct the user to run `cd marvel/tools/hooks && pnpm build` first.
+## Runs
 
-## Output Format
+No script. Read `references/workflow.md` and follow it. It is interactive: the user decides which corrections become
+lessons.
 
-```
-## Session Learnings Summary
+## Exit condition
 
-### Pack: <pack-name> (N corrections)
-- [correction-type] <lesson summary> (seen N times)
-- [correction-type] <lesson summary> (seen N times)
+Done when each correction is promoted, edited or skipped, any changed architectural decision has an ADR disposition,
+and the promoted lessons are in their own pull request. They never go in the pull request of the work they came from.
 
-### Pack: <pack-name> (N corrections)
-- ...
+Next: none. Reflect is the last stage.
 
-## Recommended Promotions
-1. <lesson> — Reason: high frequency / high impact
-2. <lesson> — Reason: ...
-
-Promote lessons? [select by number or 'all' / 'none']
-```
-
-## Error Handling
-
-- If no guidance files are found, report that no recent session data exists and suggest running a session first.
-- If the CLI bundle is missing, provide the rebuild command.
-- If a promotion fails, report the error and continue with remaining lessons.
+End your final message with this line, with nothing after it: `Step 7 of 7 done: marvel-reflect. Next: <none, or the decision you are waiting on>.` Write `not done` for `done` if the exit condition is unmet.

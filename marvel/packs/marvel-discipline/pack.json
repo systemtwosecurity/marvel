@@ -1,0 +1,9 @@
+{
+  "name": "marvel-discipline",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "How agents behave when they run MARVEL workflows: leave completion gating to /goal, run routine commands without asking, scale review to risk, report what was checked, and improve the packs they work from. Behavior only: lessons about MARVEL's own code belong in marvel-internals, because a session-policy pack is delivered in every session and never on an edit.",
+  "categories": ["marvel", "agent-discipline", "workflow"],
+  "inject_policy": "session",
+  "depends_on": []
+}

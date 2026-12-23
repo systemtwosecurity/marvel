@@ -1,169 +1,215 @@
 # MARVEL
 
-**Model-Augmented Reasoning, Verification, Execution, and Learning**
+MARVEL is a set of hooks, skills and agents for [Claude Code](https://code.claude.com/docs/en/overview) that you install
+into your own git repository. It puts your project's lessons in front of the agent when they apply, checks shell
+commands before they run, and gives the agent a set of workflows for taking a change from a ticket to a merged pull
+request.
 
-MARVEL is a hook-based knowledge and safety system for [Claude Code](https://docs.anthropic.com/en/docs/claude-code). It intercepts tool calls during agentic coding sessions, injects contextually relevant guidance from curated knowledge packs, evaluates bash commands through a multi-layer security gate, and learns from your corrections over time.
+## How it works
 
-MARVEL ships with four starter packs (code-quality, git-workflow, testing, security) and a daemon architecture that keeps hook latency under 10ms.
+Installing MARVEL registers its hooks in `.claude/settings.json`. They run on their own in every Claude Code session.
 
-## Philosophy
+**Packs and lessons.** A pack is a directory under `marvel/packs/` that covers one subject, such as testing or git. Its
+rules are lessons: one JSON object per line in `lessons.jsonl`, each with a title and the action to take. A pack's
+`guardrails.md` holds the same subject as prose for people and reviewers. Hooks never inject it.
 
-Agentic coding tools are powerful but unpredictable. They make mistakes, forget conventions, and occasionally run dangerous commands. The standard response is to restrict the agent. MARVEL takes a different approach: **teach the agent instead of constraining it**.
+**Injection.** Before the agent edits a file, MARVEL adds the lessons that match the file to the agent's context, at
+most 4 lessons and 1,600 characters an edit. A lesson can also name a command, a piece of new text or a failed command
+that brings it up. A prompt you type can match lessons too.
 
-MARVEL works by observing what Claude does, injecting relevant knowledge before each operation, and learning from corrections when Claude gets things wrong. Over time, the system accumulates project-specific knowledge that makes Claude more effective — not less capable.
+**Situation triggers and lesson search.** Some rules hold whatever file is open. At session start the agent gets a list
+of the moments they apply to, such as "About to open a pull request that builds on another unmerged one", each with an
+id. It looks up the rule when it reaches that moment. The `marvel_search_lessons` tool, served by the `marvel` MCP
+server, does that lookup and searches every pack.
 
-The key design principles:
+**Corrections.** Your prompts are recorded in a local run directory, and one that corrects the agent is marked.
+`/marvel-reflect` shows you those corrections and turns the ones you approve into lessons. `/marvel-teach` adds a lesson
+directly. Nothing becomes a lesson without your approval.
 
-- **Non-blocking by default.** Hooks return in under 10ms. Claude never waits for MARVEL.
-- **Inject, don't intercept.** Most hooks add context to Claude's reasoning rather than blocking actions. The security gate is the exception.
-- **Learn from corrections.** When you correct Claude, MARVEL captures the correction and can promote it into a permanent lesson.
-- **Learn from predictions.** Before each task, MARVEL records assumptions about what will happen. After execution, it validates or invalidates those assumptions — learning from verification failures, not just user corrections.
-- **Packs are portable.** Knowledge packs are self-contained directories. Share them across projects or teams.
+**The command gate.** Before a Bash command runs, MARVEL checks it against deny rules: removing system directories,
+piping a download into a shell, force-pushing to `main`, formatting a disk, uploading data with `curl` and similar. A
+match is refused. When Claude Code is about to ask you for permission, MARVEL allows commands on its allowlist, refuses
+those that match a deny rule, and asks a small Claude model about the rest. That model can refuse a command. It can
+never approve one: if it sees no problem, you get Claude Code's normal permission prompt.
 
-## Core Concepts
+**The stop policy.** When the agent ends a turn, MARVEL may show you a note about unfinished tasks, a subagent that
+never reported back or a branch that has grown large. It never forces the agent to continue. Claude Code's `/goal` does
+that when you want it.
 
-**Packs** are self-contained units of knowledge covering a specific domain (e.g., code quality, security, testing). Each pack contains metadata (`pack.json`), human-written rules (`guardrails.md`), and machine-learned lessons (`lessons.jsonl`).
+**The verify command.** `marvel/tools/hooks/scripts/marvel verify` runs the checks you list in `marvel/repo.json`. The
+skills use it, so an agent has one command to run before it calls a change done.
 
-**Hooks** are Claude Code extension points that fire at specific moments during a session — before a file edit, after a bash command, when the user submits a prompt. MARVEL registers handlers for all available hooks.
-
-**Injection** is the process of inserting relevant pack content into Claude's context during a `PreToolUse` hook. A relevance scoring algorithm determines which packs match the current file operation. Maximum of 4 packs per injection, 10 lessons total.
-
-**Security Gate** is a 4-layer evaluation system for bash commands: allowlist (known-safe, instant), denylist (known-dangerous, blocked), learned rules (previously approved), and LLM evaluator (analyzes unknown commands).
-
-**Daemon** is a long-running Node.js process that keeps packs loaded in memory and handles hook requests over a Unix socket and HTTP server. One daemon per project directory, shared across all sessions. The HTTP server also hosts a live dashboard at `http://127.0.0.1:PORT/dashboard`.
-
-**Reflection** is a prediction-validation loop. Before a task, MARVEL creates a PreReflection with assumptions and a plan. After execution, a PostReflection validates or invalidates those assumptions, feeding results into lesson utility scores.
-
-See [docs/terminology.md](docs/terminology.md) for the full glossary.
+**Conventions.** The skills and agents are written for any repository. What is specific to yours, such as the ticket
+tracker, the test commands and the pull request rules, goes in `marvel/conventions/`, which they read first. You do not
+edit the skills.
 
 ## Requirements
 
-- **Node.js >= 24** (required for ES2024 target and native module features)
-- **pnpm >= 10** (workspace manager)
-- **Claude Code** (the CLI tool from Anthropic)
+- macOS or Linux, with bash and git
+- Node.js 26 or later
+- pnpm 12
+- Claude Code
 
-## Quick Start
+The repository you install into does not have to be a Node project. The engine keeps its own dependencies in
+`marvel/tools/hooks/`.
 
-Install MARVEL into an existing project:
+Some parts need more:
+
+- `gh`, signed in, for the skills and commands that read pull requests
+- `jq` for the pull request triage scripts
+- `uv` for `marvel/tools/scripts/get_pr_comments.py`
+- `nc` with Unix socket support for the fast path. Without it each hook starts its own Node process.
+- GNU `timeout` on macOS (`brew install coreutils`), so a hook can rebuild the engine by itself after its source changes
+
+## Install
 
 ```bash
 git clone https://github.com/systemtwosecurity/marvel.git
-cd marvel
-bin/marvel-init /path/to/your-project
+marvel/bin/marvel-init /path/to/your-repository
 ```
 
-This will:
-1. Copy the `marvel/` directory into your project
-2. Register hook handlers in `.claude/settings.json`
-3. Copy slash commands, skills, and agent definitions into `.claude/`
-4. Append the MARVEL section to your project's `CLAUDE.md`
-5. Add gitignore entries for runtime data
-6. Build the hook daemon
+The installer:
 
-Start a Claude Code session in your project. You should see:
+- copies `marvel/`, the skills, the agents and `tools/agent-skills/`
+- adds its hooks, its MCP server and one permission (`marvel_search_lessons`) to `.claude/settings.json`, and keeps your
+  own hooks and settings
+- adds the `marvel` server to `.mcp.json` and MARVEL's local data to `.gitignore`
+- installs and builds the engine in `marvel/tools/hooks/`
 
-```
-MARVEL session started: run_20260216_103000
-Active packs:
-- code-quality
-- git-workflow
-- security
-- testing
-```
+It leaves out the engine's own test files, which your test runner would otherwise try to run. `marvel/.install.json`
+records what was installed, so that an update can tell MARVEL's files from yours.
 
-## Example Workflow
+Then:
 
-**1. Claude edits a TypeScript file.**
-The `PreToolUse` hook fires. MARVEL scores all loaded packs against the file path and extension. The `code-quality` pack matches (`.ts` extension), so its guardrails and top lessons are injected into Claude's context as `additionalContext`.
+1. Review the changes and commit them. The built engine is not committed, so each teammate runs
+   `cd marvel/tools/hooks && pnpm install && pnpm build` once in a new clone or worktree. Until then the hooks, the
+   command gate included, may do nothing there.
+2. Fill in `marvel/conventions/README.md`.
+3. List your checks under `verify.commands` in `marvel/repo.json`.
+4. Exclude `marvel/tools/` from your linter, formatter and type checker if they cover the whole repository.
+5. Start a new Claude Code session and run `/marvel-tour`. `/marvel-status` shows whether the hooks are working.
 
-**2. Claude runs a bash command.**
-The `PermissionRequest` hook fires. MARVEL checks the command against the allowlist (`git status` — allowed), denylist (`rm -rf /` — blocked), learned rules, and finally the LLM evaluator for unknown commands.
+### Updating
 
-**3. You correct Claude.**
-"Don't use `any` types, use `unknown` instead." The `UserPromptSubmit` hook captures this as a correction in the `code-quality` category.
+Pull the MARVEL clone and run `marvel-init` again. It updates the engine, the skills and the agents. It does not touch
+`marvel/repo.json`, `marvel/conventions/`, a pack that already exists, or the lists and `config.json` in
+`marvel/security/`. A starter pack you deleted stays deleted. If you edited a skill or an agent, or had one of the same
+name, your file is kept and the installer names it. End your Claude Code sessions in the repository afterwards, so that
+the next one starts the new engine.
 
-**4. You reflect on the session.**
-Run `/marvel-reflect`. MARVEL reviews captured corrections and proposes promoting them into permanent lessons. Approved lessons are appended to the relevant pack's `lessons.jsonl`.
+### Upgrading from 0.1.0
 
-**5. Next session, Claude remembers.**
-When Claude touches a TypeScript file, the promoted lesson is injected: "Use `unknown` instead of `any` for untyped values."
+Version 0.2.0 is a rewrite. Install it again instead of merging it:
 
-## Project Structure
+1. End every Claude Code session in the repository.
+2. Delete `marvel/tools/`, `marvel/security/` and `.claude/commands/marvel-*.md`. In `.claude/agents/`, delete
+   `marvel-explorer.md`, `marvel-planner.md`, `marvel-verifier.md`, `review-architecture.md`, `review-correctness.md`,
+   `review-security.md` and `review-testing.md`. In `.claude/skills/`, delete `marvel-evolve/`, `marvel-health/` and
+   `marvel-reflect/`. Keep a copy of any you changed.
+3. Delete the starter packs you did not change: `code-quality`, `git-workflow`, `security` and `testing` under
+   `marvel/packs/`. Their lesson files were empty in 0.1.0, and an existing pack is not replaced.
+4. Run `marvel-init`. It replaces the old hook registrations.
 
-```
-├── README.md
-├── LICENSE
-├── CONTRIBUTING.md
-├── CODE_OF_CONDUCT.md
-├── CLAUDE.md                    # Project instructions for Claude Code
-├── docs/                        # Documentation
-│   ├── architecture.md          # System architecture and internals
-│   ├── packs.md                 # Creating and managing packs
-│   ├── security.md              # Security gate configuration
-│   └── terminology.md           # Glossary
-├── bin/
-│   ├── marvel-init              # Install MARVEL into a project
-│   └── marvel-daemon            # Manage running daemons
-├── marvel/
-│   ├── packs/                   # Knowledge packs
-│   ├── security/                # Security gate configuration
-│   ├── specs/                   # Feature specifications
-│   ├── runs/                    # Session trace data (gitignored)
-│   │   └── run_*/               # Per-session: run.json, guidance, reflections
-│   └── tools/hooks/             # Hook daemon (TypeScript, dual-transport)
-└── .claude/
-    ├── settings.json            # Hook registrations
-    ├── commands/                 # Slash commands
-    ├── skills/                  # Skills
-    └── agents/                  # Agent definitions
-```
+What changed:
 
-## Slash Commands
+- Commands are now skills. You still type `/marvel-plan`, `/marvel-build` and so on. The read-only investigation command
+  has no replacement.
+- The dashboard, the HTTP server and `bin/marvel-daemon` are gone. The hooks start and stop their background process
+  themselves.
+- The reflection loop that recorded predictions before a task is gone. `/marvel-reflect` now only reviews your
+  corrections.
+- The command gate no longer learns rules from approvals, and it does not read `marvel/security/learned.jsonl`.
+- `guardrails.md` is no longer injected. A rule the agent must see while it works has to be a lesson.
 
-| Command | Purpose |
-|---------|---------|
-| `/marvel-status` | View current session status |
-| `/marvel-verify` | Run full verification (typecheck, test, build) |
-| `/marvel-reflect` | Review session corrections and promote lessons |
-| `/marvel-teach` | Add a lesson directly to a pack |
-| `/marvel-lessons` | Browse lessons across packs |
-| `/marvel-packs` | View loaded pack configuration |
-| `/marvel-plan` | Enter structured planning mode |
-| `/marvel-build` | Execute a plan with incremental verification |
-| `/marvel-fixbug` | Structured bug fix workflow |
-| `/marvel-investigate` | Read-only investigation mode |
-| `/marvel-commit` | Conventional commit with pre-commit checks |
-| `/marvel-refresh` | Force-reload packs |
-| `/marvel-why` | Explain last injection reasoning |
+## Data and network use
 
-## Daemon Management
+MARVEL sends no telemetry unless you set `telemetry` in `marvel/repo.json` to a project of your own. Sessions, prompts
+and tool summaries are written to `marvel/runs/`, which git ignores.
 
-```bash
-bin/marvel-daemon list              # List all running daemons
-bin/marvel-daemon status [path]     # Show daemon status for a project
-bin/marvel-daemon log [path]        # Tail daemon log
-bin/marvel-daemon restart [path]    # Kill daemon (auto-restarts on next hook)
-bin/marvel-daemon cleanup           # Remove stale PID/socket files
+**The permission gate uses your Claude account by default.** When Claude Code is about to ask for permission and no rule
+decides, the gate sends the request to a Claude model (Haiku unless you change it) through the Claude Agent SDK. For a
+Bash command that is the command and its description. For another tool it is the tool's name and up to 400 characters of
+its input. A scrubber first removes the secrets it recognises. The model may read files on your machine to judge a
+request. It uses your Claude Code login, or `ANTHROPIC_API_KEY` if that is set, and its use counts against that account.
+It stops when one background process has spent the `max_cumulative_cost_usd` in the configuration.
+
+To turn it off for the repository, set `enabled` to `false` in `marvel/security/config.json`:
+
+```json
+{ "agent_evaluator": { "enabled": false } }
 ```
 
-The daemon also exposes an HTTP dashboard. The port is deterministic per project and displayed at session start:
+To turn it off only for yourself, put this in `marvel/security/local.json`, which git ignores:
 
-```bash
-curl http://127.0.0.1:PORT/health      # JSON status
-open http://127.0.0.1:PORT/dashboard   # Live HTML dashboard
+```json
+{ "agentEvaluator": { "enabled": false } }
 ```
+
+**`marvel/repo.json` is trusted configuration.** MARVEL runs the commands it lists (edit checks after an edit, and your
+verify commands), and it can allow commands and MCP servers without a prompt. Review a change to it, or to anything
+under `marvel/security/`, as carefully as you review code.
+
+**The command gate guards against accidents. It is not a security boundary** against an agent that is trying to get
+around it. Know its limits before you rely on it:
+
+- It reads the text of a command. It does not see what a script, package task, test runner or build does once it
+  starts, and many of those are allowed.
+- Its deny rules do not see commands inside a shell `coproc` block, and it cannot always tell what a variable holds,
+  for example a start-up file named through `BASH_ENV=$x`.
+- An allowed command can still write ordinary project files, through a redirection or through a tool's own output
+  option. That includes `package.json` and the files of a git hook manager. `git add` and creating a branch are
+  allowed, and both change the repository's git data.
+- MARVEL's own files (`marvel/repo.json`, `marvel/security/`, the engine's code, `.claude/`, `.mcp.json`, the git
+  directory and your home dotfiles) are recognised by path. A path hidden behind a wildcard or a variable can be missed
+  when it is an argument instead of a redirection target, and so can `marvel/security` named as a directory. Other
+  places that run code later, such as `.envrc`, `~/bin` and `~/Library/LaunchAgents`, are not on the list.
+- An allowed AWS read can return a secret that someone stored in configuration, such as a function's environment
+  variables, and `AWS_PROFILE` can select a profile that sets its own endpoint.
+- An allowed `curl` is read-only, but it can put data in the URL it requests, and it follows the settings in your own
+  `~/.curlrc`.
+- The allow list of the checkout a session starts in applies in every directory. A stricter allow list in another
+  repository does not narrow it; that repository's deny rules do apply.
+
+The allow and deny rules keep working without it. [marvel/README.md](marvel/README.md#what-leaves-your-machine) lists
+everything else that uses the network, all of it started by you or by a skill.
+
+## Skills
+
+Start with `/marvel-autonomous-work` to take a ticket through every stage, or run one stage by its own skill.
+
+| Purpose                      | Skills                                                                                                                                           |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Deliver a change             | `marvel-autonomous-work`, `marvel-plan`, `marvel-build`, `marvel-verify`, `marvel-review`, `marvel-commit`, `marvel-pr-triage`, `marvel-reflect` |
+| Fix a bug                    | `marvel-fixbug`                                                                                                                                  |
+| Shape a project              | `marvel-project`, `marvel-adr`, `marvel-to-tickets`, `marvel-grill`, `marvel-goal`                                                               |
+| Design and document code     | `marvel-codebase-design`, `marvel-domain-modeling`, `marvel-architecture-docs`, `marvel-tdd`, `marvel-simplify`, `marvel-safe-rebase`            |
+| Work from customer scenarios | `marvel-scenario-focused-engineering`, `marvel-sfe-frame`, `marvel-sfe-press-release`, `marvel-sfe-scenarios`, `marvel-sfe-walk`                 |
+| Look at packs and lessons    | `marvel-tour`, `marvel-status`, `marvel-why`, `marvel-packs`, `marvel-lessons`, `marvel-explain`, `marvel-context`                               |
+| Change packs and lessons     | `marvel-teach`, `marvel-from-review`, `marvel-retro`, `marvel-refresh`, `marvel-refresh-pack`, `marvel-validate`                                 |
+| Maintain MARVEL              | `marvel-claude-update`                                                                                                                           |
+
+The agents in `.claude/agents/` are used by those skills: `autonomous-builder` and its `-hard` and `-strong` variants
+write code from a brief, `brief-critic` and `design-critic` read a plan before work starts, and the `review-*` agents
+each review a diff for one kind of problem.
+
+## Starter packs
+
+`code-quality`, `git-workflow`, `security` and `testing` hold general rules. `claude-code` covers working inside Claude
+Code, `marvel-discipline` how an agent runs MARVEL's workflows, and `marvel-internals` changes to MARVEL's own code.
+Edit them, delete them, or add your own.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md) — System internals, hook lifecycle, daemon design
-- [Packs](docs/packs.md) — Creating packs, relevance scoring, lesson lifecycle
-- [Security](docs/security.md) — Security gate layers, customizing rules
-- [Terminology](docs/terminology.md) — Glossary of MARVEL-specific terms
+- [marvel/README.md](marvel/README.md): the installed directory, configuration, packs and hooks
+- [marvel/TERMINOLOGY.md](marvel/TERMINOLOGY.md): glossary
+- [marvel/conventions/README.md](marvel/conventions/README.md): the template for your repository's conventions
+- [marvel/tools/hooks/README.md](marvel/tools/hooks/README.md): each hook in detail
+- [marvel/tools/hooks/ARCHITECTURE.md](marvel/tools/hooks/ARCHITECTURE.md): the engine
+- [marvel/tools/hooks/STOP_POLICY.md](marvel/tools/hooks/STOP_POLICY.md): the stop policy
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to change MARVEL
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on submitting changes, creating packs, and reporting issues.
+The engine also contains a hook adapter for Codex. This version does not install or configure it.
 
 ## License
 
-Apache License 2.0. See [LICENSE](LICENSE) for the full text.
+Apache License 2.0. Copyright 2026 Detections AI. See [LICENSE](LICENSE).

@@ -1,0 +1,9 @@
+# Makes the engine its own pnpm root, so installing it never touches the host repository's workspace or lockfile.
+packages:
+  - '.'
+
+allowBuilds:
+  esbuild: true
+  '@swc/core': true
+  # A prebuilt binary ships beside it; its script only compiles a fallback.
+  '@parcel/watcher': false

@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "orchestrator": "marvel-autonomous-work",
+  "stages": [
+    {
+      "name": "plan",
+      "skill": "marvel-plan",
+      "runs": null,
+      "when": "always"
+    },
+    {
+      "name": "build",
+      "skill": "marvel-build",
+      "runs": null,
+      "when": "always"
+    },
+    {
+      "name": "verify",
+      "skill": "marvel-verify",
+      "runs": "marvel/tools/hooks/scripts/marvel verify </dev/null",
+      "when": "always"
+    },
+    {
+      "name": "review",
+      "skill": "marvel-review",
+      "runs": null,
+      "when": "the review risk rule in marvel-autonomous-work calls for it"
+    },
+    {
+      "name": "commit",
+      "skill": "marvel-commit",
+      "runs": null,
+      "when": "always"
+    },
+    {
+      "name": "triage",
+      "skill": "marvel-pr-triage",
+      "runs": "marvel/tools/scripts/pr-triage-watch.sh",
+      "when": "always"
+    },
+    {
+      "name": "reflect",
+      "skill": "marvel-reflect",
+      "runs": null,
+      "when": "after the pull request merges"
+    }
+  ],
+  "projectFlow": [
+    {
+      "skill": "marvel-project"
+    },
+    {
+      "skill": "marvel-adr"
+    },
+    {
+      "skill": "marvel-to-tickets"
+    }
+  ],
+  "entries": [
+    {
+      "skill": "marvel-fixbug",
+      "for": "a bug ticket or a bug description"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "source": "https://github.com/mattpocock/skills",
+  "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
+  "license": "MIT",
+  "files": {
+    "domain-modeling.md": {
+      "path": "skills/engineering/domain-modeling/SKILL.md",
+      "sha256": "d0ad21ef16c6d77ef309b24916c4a0fa38f54fed61b9ec07d31e6f26ac967092"
+    },
+    "ADR-FORMAT.md": {
+      "path": "skills/engineering/domain-modeling/ADR-FORMAT.md",
+      "sha256": "76f8be226ec34c6dbc298f6cdecade75f012b30001ff13cf0ca3a620761656b4"
+    },
+    "GLOSSARY-FORMAT.md": {
+      "path": "skills/engineering/domain-modeling/GLOSSARY-FORMAT.md",
+      "sha256": "479bb4d9cae0ef5cca8fa23ffb5ed5b1b93b41490878315551ceb0c727146cb6"
+    },
+    "LICENSE": {
+      "path": "LICENSE",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    }
+  }
+}
