@@ -67,10 +67,8 @@ Claude Code's permission prompt. Add a test for a command that should match and 
 
 ## Pull requests
 
-This repository is published from a source tree its maintainers keep elsewhere, and each release replaces the files
-here with a fresh copy. A pull request is still the way to propose a change: a maintainer reviews it here, applies it to
-the source, and it arrives with the next release. The pull request is closed with a link to that release instead of
-being merged, because a change merged only here would be overwritten.
+A pull request is reviewed and merged here. The maintainers also develop MARVEL in another repository and bring their
+changes into this one at each release. A release adds to what has been merged here and does not replace it.
 
 - Branch from `main`.
 - Use [Conventional Commits](https://www.conventionalcommits.org/): `feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
