@@ -1,3 +1,6 @@
+#!/bin/bash
+# Sourced, never executed: the shebang only tells shellcheck this is bash.
+#
 # Shared GraphQL cursor-pagination for a PR's reviewThreads.
 #
 # `reviewThreads` has no `orderBy`, so a single `first: 100` page undercounts

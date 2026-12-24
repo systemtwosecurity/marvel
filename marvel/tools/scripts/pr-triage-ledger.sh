@@ -529,7 +529,7 @@ cmd_selftest() {
   cycle=$(field "$out" remediation_cycle)
   local verdict1
   verdict1=$(cmd_verdict 101)
-  if [ "$cycle" = "0" ] && echo "$verdict1" | grep -q '^AT_CAP=0$'; then
+  if [ "$cycle" = "0" ] && grep -q '^AT_CAP=0$' <<<"$verdict1"; then
     pass "fresh init unresolved=0 -> cycle=0/AT_CAP=0"
   else
     fail "fresh init unresolved=0 -> cycle=0/AT_CAP=0" "got cycle=$cycle verdict=[$verdict1]"
@@ -542,7 +542,7 @@ cmd_selftest() {
   mid_flight=$(field "$out" initialized_mid_flight)
   local verdict2
   verdict2=$(cmd_verdict 102)
-  if [ "$cycle" = "2" ] && [ "$mid_flight" = "true" ] && echo "$verdict2" | grep -q '^AT_CAP=1$'; then
+  if [ "$cycle" = "2" ] && [ "$mid_flight" = "true" ] && grep -q '^AT_CAP=1$' <<<"$verdict2"; then
     pass "mid-flight init unresolved=5 -> cycle=2/AT_CAP=1/initialized_mid_flight=true"
   else
     fail "mid-flight init unresolved=5 -> cycle=2/AT_CAP=1/initialized_mid_flight=true" \
@@ -573,7 +573,7 @@ cmd_selftest() {
   cmd_observe 103 sha-c2 0 >/dev/null
   local verdict5
   verdict5=$(cmd_verdict 103)
-  if echo "$verdict5" | grep -q '^CYCLE=2$' && echo "$verdict5" | grep -q '^AT_CAP=1$'; then
+  if grep -q '^CYCLE=2$' <<<"$verdict5" && grep -q '^AT_CAP=1$' <<<"$verdict5"; then
     pass "two increments from fresh reach AT_CAP=1"
   else
     fail "two increments from fresh reach AT_CAP=1" "got verdict=[$verdict5]"
@@ -583,7 +583,7 @@ cmd_selftest() {
   cmd_grant 103 1 >/dev/null
   local verdict6
   verdict6=$(cmd_verdict 103)
-  if echo "$verdict6" | grep -q '^CAP=4$' && echo "$verdict6" | grep -q '^AT_CAP=0$'; then
+  if grep -q '^CAP=4$' <<<"$verdict6" && grep -q '^AT_CAP=0$' <<<"$verdict6"; then
     pass "grant lifts AT_CAP back to 0 and CAP to 4"
   else
     fail "grant lifts AT_CAP back to 0 and CAP to 4" "got verdict=[$verdict6]"
@@ -592,7 +592,7 @@ cmd_selftest() {
   # 7. verdict with no ledger prints AT_CAP=1.
   local verdict7
   verdict7=$(cmd_verdict 999)
-  if echo "$verdict7" | grep -q '^CYCLE=unknown$' && echo "$verdict7" | grep -q '^AT_CAP=1$'; then
+  if grep -q '^CYCLE=unknown$' <<<"$verdict7" && grep -q '^AT_CAP=1$' <<<"$verdict7"; then
     pass "verdict with no ledger prints AT_CAP=1"
   else
     fail "verdict with no ledger prints AT_CAP=1" "got verdict=[$verdict7]"
@@ -625,8 +625,8 @@ cmd_selftest() {
   fi
   local verdict9
   verdict9=$(cmd_verdict 301)
-  if echo "$verdict9" | grep -q '^CYCLE=1$' && echo "$verdict9" | grep -q '^AT_CAP=1$' \
-    && echo "$verdict9" | grep -q '^REASON=non_convergence$'; then
+  if grep -q '^CYCLE=1$' <<<"$verdict9" && grep -q '^AT_CAP=1$' <<<"$verdict9" \
+    && grep -q '^REASON=non_convergence$' <<<"$verdict9"; then
     pass "non-convergence trip -> AT_CAP=1 REASON=non_convergence"
   else
     fail "non-convergence trip -> AT_CAP=1 REASON=non_convergence" "got verdict=[$verdict9]"
@@ -642,7 +642,7 @@ cmd_selftest() {
   closed10=$(field "$ledger10" last_closed_count)
   verdict10=$(cmd_verdict 302)
   if [ "$new10" = "1" ] && [ "$closed10" = "5" ] \
-    && echo "$verdict10" | grep -q '^AT_CAP=0$' && echo "$verdict10" | grep -q '^REASON=none$'; then
+    && grep -q '^AT_CAP=0$' <<<"$verdict10" && grep -q '^REASON=none$' <<<"$verdict10"; then
     pass "convergence pass: 5 prev ids -> 1 new remaining -> new=1 closed=5 -> no trip"
   else
     fail "convergence pass: 5 prev ids -> 1 new remaining -> new=1 closed=5 -> no trip" \
@@ -654,7 +654,7 @@ cmd_selftest() {
   cmd_observe 303 sha-dg1 0 --diff-size 900 >/dev/null
   local verdict11
   verdict11=$(cmd_verdict 303)
-  if echo "$verdict11" | grep -q '^AT_CAP=1$' && echo "$verdict11" | grep -q '^REASON=diff_growth$'; then
+  if grep -q '^AT_CAP=1$' <<<"$verdict11" && grep -q '^REASON=diff_growth$' <<<"$verdict11"; then
     pass "diff-growth trip: baseline 400, last 900 -> AT_CAP=1 REASON=diff_growth"
   else
     fail "diff-growth trip: baseline 400, last 900 -> AT_CAP=1 REASON=diff_growth" "got verdict=[$verdict11]"
@@ -665,7 +665,7 @@ cmd_selftest() {
   cmd_observe 304 sha-dgn1 0 --diff-size 700 >/dev/null
   local verdict12
   verdict12=$(cmd_verdict 304)
-  if echo "$verdict12" | grep -q '^AT_CAP=0$' && echo "$verdict12" | grep -q '^REASON=none$'; then
+  if grep -q '^AT_CAP=0$' <<<"$verdict12" && grep -q '^REASON=none$' <<<"$verdict12"; then
     pass "diff-growth no-trip: baseline 400, last 700 -> AT_CAP=0 REASON=none"
   else
     fail "diff-growth no-trip: baseline 400, last 700 -> AT_CAP=0 REASON=none" "got verdict=[$verdict12]"
@@ -678,7 +678,7 @@ cmd_selftest() {
   cmd_observe 305 sha-sb1 0 --diff-size 500 >/dev/null
   local verdict13
   verdict13=$(cmd_verdict 305)
-  if echo "$verdict13" | grep -q '^AT_CAP=0$' && echo "$verdict13" | grep -q '^REASON=none$'; then
+  if grep -q '^AT_CAP=0$' <<<"$verdict13" && grep -q '^REASON=none$' <<<"$verdict13"; then
     pass "small-baseline guard: baseline 20 (<50), last 500 -> no diff_growth trip"
   else
     fail "small-baseline guard: baseline 20 (<50), last 500 -> no diff_growth trip" "got verdict=[$verdict13]"
@@ -687,9 +687,9 @@ cmd_selftest() {
   # 14. Missing-signal grace: PRs 101/103/999 never received --thread-ids or
   # --diff-size -> REASON stays cycle-based only (cap or none); it must
   # never read non_convergence/diff_growth off unknown data.
-  if echo "$verdict1" | grep -q '^REASON=none$' \
-    && echo "$verdict5" | grep -q '^REASON=cap$' \
-    && echo "$verdict7" | grep -q '^REASON=cap$'; then
+  if grep -q '^REASON=none$' <<<"$verdict1" \
+    && grep -q '^REASON=cap$' <<<"$verdict5" \
+    && grep -q '^REASON=cap$' <<<"$verdict7"; then
     pass "missing-signal grace: REASON stays cap-or-none, cycle-based only, when no flags were ever passed"
   else
     fail "missing-signal grace: REASON stays cap-or-none, cycle-based only, when no flags were ever passed" \
@@ -761,7 +761,7 @@ cmd_selftest() {
   printf '{"remediation_cycle": "corrupt", "grants": 0}\n' >"$tmp/ledger-118.json"
   local verdict18
   verdict18=$(cmd_verdict 118)
-  if echo "$verdict18" | grep -q '^AT_CAP=1$'; then
+  if grep -q '^AT_CAP=1$' <<<"$verdict18"; then
     pass "an existing-but-unreadable ledger fails closed at verdict (AT_CAP=1)"
   else
     fail "an existing-but-unreadable ledger fails closed at verdict (AT_CAP=1)" \
