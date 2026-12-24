@@ -5,6 +5,32 @@ into your own git repository. It puts your project's lessons in front of the age
 commands before they run, and gives the agent a set of workflows for taking a change from a ticket to a merged pull
 request.
 
+## What's new in 0.2.0
+
+Version 0.2.0 replaces 0.1.0 with the engine, skills, agents and packs that MARVEL's maintainers use every day. It is a
+rewrite: [install it again](#upgrading-from-010) instead of merging it.
+
+- **Lessons reach the agent in more ways.** They are added by file, by command, by the text of an edit, by a failed
+  command, by prompt and by situation, and the agent can search every pack with the `marvel_search_lessons` tool. In
+  0.1.0 the starter packs had no lessons and only `guardrails.md` was injected.
+- **39 skills and 16 subagents replace the 13 slash commands and 7 agents.** `/marvel-autonomous-work` takes a ticket
+  through plan, build, verify, review, commit and triage, and each stage is a skill you can run alone.
+- **The command gate was rebuilt.** It parses each command and checks it against fixed allow and deny rules. A Claude
+  model can refuse a request the rules did not decide and can never approve one. The gate no longer learns rules from
+  your approvals.
+- **Your repository's specifics live in files you own.** `marvel/repo.json` holds the engine's settings and
+  `marvel/conventions/` holds what the skills need to know about your tracker, tests and pull requests. An update
+  leaves both alone.
+- **One command runs your checks.** `marvel verify` runs the commands you list for the files a change touches, and the
+  skills use it before they call a change done.
+- **Seven packs ship with 69 lessons.** `claude-code`, `marvel-discipline` and `marvel-internals` are new.
+- **The installer keeps your files.** `bin/marvel-init` works in a repository that is not a Node project, merges into
+  your existing Claude Code settings, and on an update replaces only what it installed and you did not change.
+- **No telemetry by default.** Nothing is sent unless you point `marvel/repo.json` at an analytics project of your own.
+- **Gone:** the dashboard, the HTTP server, `bin/marvel-daemon`, the prediction loop, and `.claude/commands/`.
+
+[CHANGELOG.md](CHANGELOG.md) has the full list.
+
 ## How it works
 
 Installing MARVEL registers its hooks in `.claude/settings.json`. They run on their own in every Claude Code session.
@@ -119,7 +145,7 @@ Version 0.2.0 is a rewrite. Install it again instead of merging it:
    `marvel/packs/`. Their lesson files were empty in 0.1.0, and an existing pack is not replaced.
 4. Run `marvel-init`. It replaces the old hook registrations.
 
-What changed:
+What changed for someone who used 0.1.0 ([CHANGELOG.md](CHANGELOG.md) lists everything):
 
 - Commands are now skills. You still type `/marvel-plan`, `/marvel-build` and so on. The read-only investigation command
   has no replacement.
@@ -212,6 +238,7 @@ Edit them, delete them, or add your own.
 
 ## Documentation
 
+- [CHANGELOG.md](CHANGELOG.md): what changed in each release
 - [marvel/README.md](marvel/README.md): the installed directory, configuration, packs and hooks
 - [marvel/TERMINOLOGY.md](marvel/TERMINOLOGY.md): glossary
 - [marvel/conventions/README.md](marvel/conventions/README.md): the template for your repository's conventions
