@@ -1,12 +1,12 @@
 {
-  "marvel_evaluation": {
-    "agent_evaluator": {
-      "enabled": true,
-      "model": "haiku",
-      "evaluation_timeout_ms": 30000,
-      "idle_timeout_ms": 3600000,
-      "max_cumulative_cost_usd": 0.50,
-      "confidence_auto_threshold": 0.85
-    }
+  "agent_evaluator": {
+    "enabled": true,
+    "model": "haiku",
+    "evaluation_timeout_ms": 15000,
+    "idle_timeout_ms": 3600000,
+    "max_cumulative_cost_usd": 0.5,
+    "confidence_auto_threshold": 0.85,
+    "race_budget_ms": 5000,
+    "_note": "Race-to-approve gate (permission-request.ts). Fast deterministic ALLOW returns ~1ms. DENY/no-opinion races the LLM (in-process Claude Agent SDK by default; legacy `claude -p` pipe behind MARVEL_EVAL_USE_PIPE=1) for race_budget_ms. The LLM can only tighten: its DENY denies a command the deterministic gate had no opinion on, while its ALLOW, ASK or silence returns no decision, so Claude Code's own permission flow decides, and a deterministic DENY stands whatever the LLM says. Budget intentionally < evaluation_timeout_ms: a first-call timeout still lands the LLM result in evalResultCache, so the duplicate request from the pre-tool-use/permission-request pair (~50ms later) hits the cache."
   }
 }

@@ -2,6 +2,9 @@
 
 Conventions for Git usage, branch management, and collaboration across the team.
 
+If your repository documents a different convention, change this file and the matching lesson in `lessons.jsonl`
+together. MARVEL injects the lessons, not this file.
+
 ## Conventional Commits
 
 - Follow the Conventional Commits format: `type(scope): description`

@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/mattpocock/skills",
+  "commit": "1495d014303e041c51c29f9e442485ba06f5878d",
+  "license": "MIT",
+  "files": {
+    "grilling.md": {
+      "path": "skills/productivity/grilling/SKILL.md",
+      "sha256": "fa5c1e5ee76b1c8f1ae56101f52c9e239de75d5c578adc61227b92d10b7e52ef"
+    },
+    "LICENSE": {
+      "path": "LICENSE",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    }
+  }
+}

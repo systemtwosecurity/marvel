@@ -1,0 +1,303 @@
+{
+  "version": 1,
+  "roots": {
+    "claude": ".claude/skills",
+    "codex": null,
+    "removedClaudeCommands": ".claude/commands"
+  },
+  "exhaustive": false,
+  "knownExternal": {
+    "slashCommands": [
+      {
+        "name": "batch",
+        "reason": "Claude Code built-in"
+      },
+      {
+        "name": "code-review",
+        "reason": "Claude Code built-in"
+      },
+      {
+        "name": "goal",
+        "reason": "Claude Code built-in"
+      },
+      {
+        "name": "schedule",
+        "reason": "Claude Code built-in"
+      },
+      {
+        "name": "simplify",
+        "reason": "Claude Code built-in"
+      }
+    ],
+    "agentTypes": [
+      {
+        "name": "general-purpose",
+        "reason": "Claude Code built-in agent type"
+      }
+    ],
+    "mcpServers": [],
+    "notReferences": [
+      {
+        "name": "marvel/conventions/skills/",
+        "reason": "Written by the repository MARVEL is installed in, so it is absent here"
+      },
+      {
+        "name": "marvel/conventions/skills/marvel-retro.md",
+        "reason": "Written by the repository MARVEL is installed in, so it is absent here"
+      },
+      {
+        "name": "marvel/conventions/skills/marvel-review.md",
+        "reason": "Written by the repository MARVEL is installed in, so it is absent here"
+      },
+      {
+        "name": ".github/PULL_REQUEST_TEMPLATE.md",
+        "reason": "Read when the repository has one"
+      }
+    ]
+  },
+  "skills": [
+    {
+      "name": "marvel-adr",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-architecture-docs",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-autonomous-work",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-build",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-claude-update",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-codebase-design",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "adopted",
+      "fork": {
+        "source": "https://github.com/mattpocock/skills",
+        "commit": "ee8bae40062cd6b435073368ed0c540f48c35862",
+        "path": "skills/engineering/codebase-design",
+        "reason": "The copy carries our own edits, so it has no upstream snapshot."
+      }
+    },
+    {
+      "name": "marvel-commit",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-context",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-domain-modeling",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "adopted"
+    },
+    {
+      "name": "marvel-explain",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-fixbug",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-from-review",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-goal",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-grill",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "adopted"
+    },
+    {
+      "name": "marvel-lessons",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-packs",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-plan",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-pr-triage",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-project",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-reflect",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-refresh",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-refresh-pack",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-retro",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-review",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-safe-rebase",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-scenario-focused-engineering",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-sfe-frame",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-sfe-press-release",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-sfe-scenarios",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-sfe-walk",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-simplify",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours",
+      "calls": [
+        "simplify"
+      ]
+    },
+    {
+      "name": "marvel-status",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-tdd",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-teach",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-to-tickets",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "adopted"
+    },
+    {
+      "name": "marvel-tour",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-validate",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-verify",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    },
+    {
+      "name": "marvel-why",
+      "kind": "supporting-skill",
+      "source": null,
+      "category": "ours"
+    }
+  ]
+}

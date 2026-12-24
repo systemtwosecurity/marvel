@@ -1,6 +1,3 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Safe File Operations
  *
@@ -13,7 +10,7 @@
  */
 
 import * as fs from "fs";
-import { logWarn, type LogContext } from "./logger.js";
+import { logWarn, type LogContext } from "./logger";
 
 /**
  * Safe append to file with logging.
@@ -199,7 +196,15 @@ export function safeWriteJson(
 ): boolean {
   try {
     const content = pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data);
-    return safeWriteFile(filePath, content, context);
+    const written = writeFileAtomic(filePath, content);
+    if (!written) {
+      logWarn('Failed to atomically write JSON file', {
+        ...context,
+        filePath,
+        operation: 'write',
+      });
+    }
+    return written;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     logWarn(`Failed to serialize JSON: ${message}`, {
@@ -209,4 +214,56 @@ export function safeWriteJson(
     });
     return false;
   }
+}
+
+/**
+ * Atomic file write: writes to a temp sibling and renames into place. The
+ * rename is atomic on POSIX, so a reader either sees the previous contents
+ * or the new contents in full — never a torn-write half-written file.
+ *
+ * Use this for any state file that may be (a) read-modify-written by
+ * concurrent hooks or (b) read by a tool external to this process. Direct
+ * `fs.writeFileSync` is fine for append-only logs and one-shot writes.
+ *
+ * No-context variant — silent on failure beyond returning false. Callers
+ * that already wrap in advisory try/catch don't need a logger plumbed
+ * through. For callers that want logging, use `safeWriteFile` + atomic
+ * rename in two steps.
+ *
+ * @returns true on success, false on any error.
+ */
+export function writeFileAtomic(filePath: string, content: string): boolean {
+  // Sibling temp path — same directory ensures the rename is on the same
+  // filesystem (cross-fs rename falls back to copy+unlink, which is NOT
+  // atomic). Suffix encodes pid + random so concurrent writers don't
+  // collide on the temp file.
+  const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 10)}`;
+  try {
+    fs.writeFileSync(tmp, content);
+    fs.renameSync(tmp, filePath);
+    return true;
+  } catch {
+    // Best-effort cleanup; ignore further errors.
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      /* ignore */
+    }
+    return false;
+  }
+}
+
+/**
+ * Atomic JSON write. Convenience wrapper around `writeFileAtomic`.
+ *
+ * @returns true on success, false on any error (serialize or write).
+ */
+export function writeJsonAtomic(filePath: string, data: unknown, pretty: boolean = true): boolean {
+  let content: string;
+  try {
+    content = pretty ? JSON.stringify(data, null, 2) : JSON.stringify(data);
+  } catch {
+    return false;
+  }
+  return writeFileAtomic(filePath, content);
 }

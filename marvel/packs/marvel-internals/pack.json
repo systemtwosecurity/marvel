@@ -1,0 +1,12 @@
+{
+  "name": "marvel-internals",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "Engineering lessons for changing MARVEL's own code: hook entrypoints and wrappers, locks, run ownership, the daemon, and the pack loader. Injected when a file under marvel/tools/hooks/ is edited, not in every session.",
+  "categories": ["marvel", "hooks", "tooling"],
+  "applies_to": {
+    "paths": ["marvel/tools/hooks/"]
+  },
+  "inject_policy": "relevance",
+  "depends_on": []
+}

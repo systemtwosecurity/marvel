@@ -1,51 +1,75 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Guardrail Validator
  *
  * Validates actions against guardrails before execution.
  */
 
-import { Guardrails, GuardrailViolation, ModuleBoundary, ToolCallParams } from './types.js';
+import { isAbsolute, normalize, relative } from 'node:path';
+
+import { Guardrails, GuardrailViolation, ModuleBoundary, ToolCallParams } from './types';
+import { resolveContext } from '../lib/resolve-context';
+import { getCwdHint } from '../lib/paths';
+import { repoConfig } from '../repo/config';
 
 /**
  * Default forbidden path patterns for DIRECT EDITING via Edit/Write tools.
  *
  * IMPORTANT: This controls tool-based file modifications, NOT git commits.
  *
- * Lock files (pnpm-lock.yaml) are forbidden from direct editing
+ * Lock files (pnpm-lock.yaml, uv.lock) are forbidden from direct editing
  * because they are machine-generated. However, they MUST be committed
- * when modified by package manager commands (pnpm install, etc.).
+ * when modified by package manager commands (pnpm install, uv add, etc.).
  *
  * The guardrail prevents: Edit(file_path="pnpm-lock.yaml", ...)
  * The guardrail does NOT prevent: git add pnpm-lock.yaml
+
  */
 const DEFAULT_FORBIDDEN_PATHS = [
   /node_modules/,
   /dist\//,
-  /\.next\//,
-  /coverage\//,
+  /\.nx\//,
   /__pycache__/,
-  // Lock files: forbidden to EDIT directly, committed after pnpm install
+  /\.venv\//,
+  // Lock files: forbidden to EDIT directly, but MUST be committed after package manager commands
   /pnpm-lock\.yaml$/,
+  /uv\.lock$/,
 ];
+
+const COVERAGE_PATH = /(?:^|\/)coverage(?:\/|$)/i;
+
+function isEditableCoverageSource(path: string): boolean {
+  return repoConfig().editableCoveragePaths.some((pattern) => {
+    const match = new RegExp(pattern, 'i').exec(path);
+    return match !== null && !COVERAGE_PATH.test(match[1] ?? '');
+  });
+}
+
+function normalizeRepoPath(path: string, repoRoot: string): string {
+  const normalizedPath = normalize(path.replaceAll('\\', '/')).replaceAll('\\', '/');
+
+  if (!isAbsolute(normalizedPath)) {
+    return normalizedPath;
+  }
+
+  return relative(repoRoot, normalizedPath).replaceAll('\\', '/');
+}
 
 /**
  * Default sensitive path patterns
  */
 const DEFAULT_SENSITIVE_PATHS = [
-  /migrations\//,            // Database migrations
-  /src\/app\/api\//,         // API routes
-  /\.env/,                   // Environment files
+  /infrastructure\/terraform/,
+  /auth\//,
+  /permissions\//,
+  /migrations\//,
+  /\.sql$/,
+  /nx\.json$/,
+  /tsconfig\.base\.json$/,
 ];
 
-/**
- * Default module boundaries
- */
-const DEFAULT_BOUNDARIES: ModuleBoundary[] = [
-  { from: 'src/lib/', cannotImportFrom: ['src/components/', 'src/app/'] },
-  { from: 'src/components/', cannotImportFrom: ['src/app/'] },
+const boundariesOf = (guardrails: Guardrails): ModuleBoundary[] => [
+  ...repoConfig().importBoundaries,
+  ...(guardrails.boundaries ?? []),
 ];
 
 /**
@@ -64,10 +88,18 @@ export function isToolAllowed(tool: string, guardrails: Guardrails): boolean {
 /**
  * Check if path is forbidden
  */
-export function isForbiddenPath(path: string, guardrails: Guardrails): boolean {
+export function isForbiddenPath(
+  path: string,
+  guardrails: Guardrails,
+  repoRoot = resolveContext({ cwd: getCwdHint() }).repoRoot,
+): boolean {
+  const normalizedPath = normalizeRepoPath(path, repoRoot);
   const forbiddenPatterns = [...DEFAULT_FORBIDDEN_PATHS, ...(guardrails.forbiddenPaths || [])];
 
-  return forbiddenPatterns.some((pattern) => pattern.test(path));
+  return (
+    forbiddenPatterns.some((pattern) => pattern.test(normalizedPath)) ||
+    (COVERAGE_PATH.test(normalizedPath) && !isEditableCoverageSource(normalizedPath))
+  );
 }
 
 /**
@@ -85,7 +117,7 @@ export function isSensitivePath(path: string, guardrails: Guardrails): boolean {
 function checkBashOutputRedirection(command: string, guardrails: Guardrails): string | null {
   // Match output redirection patterns: >, >>, tee, etc.
   const redirectPatterns = [
-    />\s*([^\s&|;]+)/g,  // > file
+    />\s*([^\s&|;]+)/g, // > file
     />>\s*([^\s&|;]+)/g, // >> file
     /\btee\s+(?:-a\s+)?([^\s&|;]+)/g, // tee file or tee -a file
   ];
@@ -148,7 +180,7 @@ export function violatesBoundaries(
   importPath: string,
   guardrails: Guardrails,
 ): boolean {
-  const boundaries = [...DEFAULT_BOUNDARIES, ...(guardrails.boundaries || [])];
+  const boundaries = boundariesOf(guardrails);
 
   for (const boundary of boundaries) {
     if (fromPath.includes(boundary.from)) {
@@ -182,7 +214,6 @@ export function validateToolCall(
       {
         tool,
         allowedTools: guardrails.allowedTools,
-        reference: 'packs/tech-tools/guardrails.md#allowed-tools',
       },
     );
   }
@@ -199,8 +230,11 @@ export function validateToolCall(
         {
           tool,
           path,
-          forbiddenPatterns: [...DEFAULT_FORBIDDEN_PATHS, ...(guardrails.forbiddenPaths || [])],
-          reference: 'packs/repo-architecture/guardrails.md#forbidden-edits',
+          forbiddenPatterns: [
+            ...DEFAULT_FORBIDDEN_PATHS,
+            COVERAGE_PATH,
+            ...(guardrails.forbiddenPaths || []),
+          ],
         },
       );
     }
@@ -218,7 +252,6 @@ export function validateToolCall(
           tool,
           path: forbiddenTarget,
           command: params.command,
-          reference: 'packs/repo-architecture/guardrails.md#forbidden-edits',
         },
       );
     }
@@ -234,7 +267,6 @@ export function validateToolCall(
         {
           tool,
           path: params.path,
-          reference: 'packs/repo-architecture/guardrails.md#forbidden-paths',
         },
       );
     }
@@ -254,8 +286,7 @@ export function validateToolCall(
             tool,
             from: fromPath,
             to: importPath,
-            boundaries: [...DEFAULT_BOUNDARIES, ...(guardrails.boundaries || [])],
-            reference: 'packs/repo-architecture/guardrails.md#module-boundaries',
+            boundaries: boundariesOf(guardrails),
           },
         );
       }
@@ -272,13 +303,18 @@ export function suggestAlternatives(violation: GuardrailViolation): string[] {
   switch (violation.type) {
     case 'forbidden_path':
       if (violation.context?.path?.endsWith('pnpm-lock.yaml')) {
-        alternatives.push('Use: pnpm install <package>, then commit the resulting lock file');
+        alternatives.push('Use: pnpm install <package>');
+        alternatives.push('Then commit the resulting lock file');
+      }
+      if (violation.context?.path?.endsWith('uv.lock')) {
+        alternatives.push('Use: uv add <package>');
+        alternatives.push('Then commit the resulting lock file');
       }
       break;
 
     case 'module_boundary':
-      alternatives.push('Move shared code to src/lib/');
-      alternatives.push('Import from src/lib/ instead');
+      alternatives.push('Move shared code to a package');
+      alternatives.push('Import from the package instead');
       alternatives.push('Refactor to respect boundaries');
       break;
 

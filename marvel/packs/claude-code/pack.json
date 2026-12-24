@@ -1,0 +1,11 @@
+{
+  "name": "claude-code",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "Working well inside Claude Code: subagents, model and effort choice, skills and output styles, shell and background jobs, pull requests, and answers backed by a lookup",
+  "categories": [
+    "claude-code",
+    "tooling"
+  ],
+  "depends_on": []
+}

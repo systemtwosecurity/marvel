@@ -1,1 +1,30 @@
-{"name":"security","version":"1.0.0","owner":"team","description":"Security best practices and input validation","categories":["security","auth","validation"],"applies_to":{"extensions":[".ts",".tsx",".js",".jsx"]},"sensitive_paths":["**/auth/**","**/middleware/**","**/.env*"]}
+{
+  "name": "security",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "Security best practices: input validation, secret handling, safe error messages, access checks and dependencies",
+  "categories": [
+    "security",
+    "auth",
+    "validation"
+  ],
+  "depends_on": [],
+  "applies_to": {
+    "extensions": [
+      ".ts",
+      ".tsx",
+      ".js",
+      ".jsx",
+      ".mjs",
+      ".cjs",
+      ".py",
+      ".go",
+      ".rb",
+      ".java",
+      ".kt",
+      ".php",
+      ".cs",
+      ".rs"
+    ]
+  }
+}

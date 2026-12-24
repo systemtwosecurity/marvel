@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/mattpocock/skills",
+  "commit": "ed37663cc5fbef691ddfecd080dff42f7e7e350d",
+  "license": "MIT",
+  "files": {
+    "to-tickets.md": {
+      "path": "skills/engineering/to-tickets/SKILL.md",
+      "sha256": "5ecdf1d4df8a360ed39df21a2347f97ba177afd449a577da4f6b6ea8e1ebb808"
+    },
+    "LICENSE": {
+      "path": "LICENSE",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    }
+  }
+}

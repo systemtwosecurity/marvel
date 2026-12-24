@@ -1,127 +1,33 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Promotion Engine
  *
  * Finds and commits promotion candidates from:
- * 1. Security: learned.jsonl to allowlist.json
- * 2. Domain: guidance.jsonl to packs lessons.jsonl
+ * Domain: guidance.jsonl to packs lessons.jsonl. Security rules are never learned or promoted:
+ * allowlist.json changes only by review.
  */
 
+import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as path from "path";
-import { spawnSync } from "child_process";
 import type {
-  ExternalRule,
-  RuleFile,
   Guidance,
   Lesson,
-  PromotionCandidate,
   LessonCandidate,
   PromotionReport,
-} from "../types.js";
-import type { LogContext } from "./logger.js";
-import { logDebug, logWarn } from "./logger.js";
+} from "../types/implicit-marvel";
+import { resolveCategoryToPack } from "../types/implicit-marvel";
+import type { LogContext } from "./logger";
+import { logDebug, logWarn } from "./logger";
 import {
   safeParseJsonl,
-  safeReadJson,
-  safeWriteJson,
   safeAppendFile,
-} from "./file-ops.js";
-import { matchesAllowlist } from "./external-rules.js";
-import { isPatternSafe } from "./learned-rules.js";
-import { redactSensitive } from "./redact.js";
-import { loadAllPacks } from "../loaders/pack-loader.js";
-import { findMarvelRoot, getSecurityDir } from "./paths.js";
-
-interface LearnedRuleEntry {
-  id: string;
-  type: "regex" | "prefix" | "contains";
-  pattern: string;
-  reason: string;
-  learnedAt: string;
-  approvedCommand: string;
-  sessionId?: string;
-}
-
-// ─── Security Candidates ────────────────────────────────────────
-
-/**
- * Find security rule candidates for promotion from learned.jsonl → allowlist.json.
- */
-export function findSecurityCandidates(
-  context: LogContext
-): { candidates: PromotionCandidate[]; duplicates: number; unsafe: number } {
-  const learnedPath = path.join(getSecurityDir(), "learned.jsonl");
-
-  const entries = safeParseJsonl<LearnedRuleEntry>(learnedPath, context);
-  if (entries.length === 0) {
-    return { candidates: [], duplicates: 0, unsafe: 0 };
-  }
-
-  // Group by pattern to deduplicate and count frequency
-  const byPattern = new Map<string, { entries: LearnedRuleEntry[]; rule: ExternalRule }>();
-  for (const entry of entries) {
-    const key = `${entry.type}:${entry.pattern}`;
-    if (!byPattern.has(key)) {
-      byPattern.set(key, {
-        entries: [],
-        rule: { id: entry.id, type: entry.type, pattern: entry.pattern, reason: entry.reason },
-      });
-    }
-    byPattern.get(key)!.entries.push(entry);
-  }
-
-  let duplicates = 0;
-  let unsafe = 0;
-  const candidates: PromotionCandidate[] = [];
-
-  for (const [, { entries: group, rule }] of byPattern) {
-    // Count duplicates (beyond the first)
-    if (group.length > 1) {
-      duplicates += group.length - 1;
-    }
-
-    // Filter out rules already in allowlist
-    if (matchesAllowlist(rule.pattern, context)) {
-      duplicates++;
-      continue;
-    }
-
-    // Filter out unsafe patterns
-    const baseCommand = rule.pattern.trim().split(/\s+/)[0];
-    const safetyCheck = isPatternSafe(rule.pattern, baseCommand);
-    if (!safetyCheck.safe) {
-      unsafe++;
-      continue;
-    }
-
-    const sorted = group.sort((a, b) => a.learnedAt.localeCompare(b.learnedAt));
-    // Redact historical secrets from candidate output
-    const redactedRule: ExternalRule = {
-      ...rule,
-      pattern: redactSensitive(rule.pattern),
-      reason: redactSensitive(rule.reason),
-    };
-    candidates.push({
-      source: "learned",
-      rule: redactedRule,
-      frequency: group.length,
-      firstSeen: sorted[0].learnedAt,
-      lastSeen: sorted[sorted.length - 1].learnedAt,
-    });
-  }
-
-  // Sort by frequency desc
-  candidates.sort((a, b) => b.frequency - a.frequency);
-
-  logDebug(
-    `Found ${candidates.length} security candidates (${duplicates} dupes, ${unsafe} unsafe)`,
-    context
-  );
-  return { candidates, duplicates, unsafe };
-}
+} from "./file-ops";
+import { isNearDuplicateTitle } from "./lesson-similarity";
+import { CHILD_CLAUDE_NO_TOOLS_ARGS } from "./child-claude-args";
+import { MARVEL_RECURSION_TOKEN } from "./recursion-token";
+import { findMarvelRoot } from "./paths";
+import { loadAllPacks } from "../guardrails/pack-loader";
+import { repoConfig } from "../repo/config";
 
 // ─── Lesson Generalization ──────────────────────────────────────
 
@@ -133,17 +39,11 @@ Category: {category}
 Return ONLY valid JSON (no markdown fences):
 {"title":"imperative rule in under 10 words","description":"why this matters in 1-2 sentences","actionable":"what to do concretely in any instance of this pattern"}`;
 
-const GENERALIZE_TIMEOUT_MS = 8000;
-const GENERALIZE_MODEL = "haiku";
-
-/**
- * Escape a string for safe interpolation into a prompt template.
- * Uses JSON.stringify internals to correctly handle all special characters
- * (backslashes, quotes, newlines, tabs, control chars, etc.).
- */
-export function escapeForPromptTemplate(value: string): string {
-  return JSON.stringify(value).slice(1, -1);
-}
+const GENERALIZE_TIMEOUT_MS = 20000; // Sonnet is slower than Haiku
+// Sonnet for higher-quality lesson generalization. Effort is bounded to "medium"
+// (spawn env) and the loop budget raised: this runs inside `cli.ts promote`,
+// which /marvel-reflect waits on, so a slower report buys better lessons.
+const GENERALIZE_MODEL = "sonnet";
 
 /**
  * Generalize raw guidance text into a reusable lesson using an LLM.
@@ -155,13 +55,13 @@ function generalizeLessonWithLLM(
   context: LogContext
 ): { title: string; description: string; actionable: string } | null {
   const prompt = GENERALIZE_PROMPT
-    .replace("{content}", escapeForPromptTemplate(content))
-    .replace("{category}", escapeForPromptTemplate(category));
+    .replace("{content}", content.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n"))
+    .replace("{category}", category);
 
   try {
     const result = spawnSync(
       "claude",
-      ["-p", prompt, "--model", GENERALIZE_MODEL, "--output-format", "json", "--tools", ""],
+      ["-p", prompt, "--model", GENERALIZE_MODEL, "--output-format", "json", ...CHILD_CLAUDE_NO_TOOLS_ARGS],
       {
         timeout: GENERALIZE_TIMEOUT_MS,
         encoding: "utf-8",
@@ -169,9 +69,19 @@ function generalizeLessonWithLLM(
         input: "",
         env: {
           ...process.env,
-          MARVEL_SECURITY_EVAL: "1",
+          MARVEL_SECURITY_EVAL: MARVEL_RECURSION_TOKEN,
+          // Stops the child from recording THIS prompt as user guidance. The
+          // token above cannot do that job: it is regenerated per process, so
+          // the child's copy never equals the parent's (verified). Clearing
+          // CLAUDE_PROJECT_DIR does not do it either — the child `claude` CLI
+          // re-populates it before invoking its own hooks.
+          MARVEL_SUPPRESS_CAPTURE: "1",
           CLAUDE_PROJECT_DIR: undefined,
           MAX_THINKING_TOKENS: undefined,
+          // Bounded "medium" effort keeps per-call latency low so the loop
+          // budget (LLM_BUDGET_MS) covers more candidates. Pinned rather than inherited, so
+          // raising the session default does not slow this loop down.
+          CLAUDE_CODE_EFFORT_LEVEL: "medium",
         },
       }
     );
@@ -224,12 +134,24 @@ function generalizeLessonWithLLM(
 
 // ─── Domain Candidates ──────────────────────────────────────────
 
+interface FindDomainCandidatesOptions {
+  /** Skip LLM generalization — use verbatim guidance as lesson content.
+   *  Used by the marvel-promote and marvel-reconcile scripts, which make no LLM call. */
+  skipGeneralization?: boolean;
+}
+
+/** Max candidates before skipping LLM generalization entirely */
+const MAX_LLM_CANDIDATES = 20;
+/** Overall time budget (ms) for LLM generalization loop */
+const LLM_BUDGET_MS = 60_000;
+
 /**
  * Find domain lesson candidates for promotion from guidance → pack lessons.
  */
 export async function findDomainCandidates(
   marvelRoot: string,
-  context: LogContext
+  context: LogContext,
+  options?: FindDomainCandidatesOptions,
 ): Promise<{ candidates: LessonCandidate[]; totalGuidance: number }> {
   // Collect guidance from all run dirs
   const allGuidance: Guidance[] = [];
@@ -238,10 +160,21 @@ export async function findDomainCandidates(
   const runsDir = path.join(marvelRoot, "runs");
   if (fs.existsSync(runsDir)) {
     try {
+      // Run dirs are named `<sanitized-branch>--<timestamp>-<rand>` (see
+      // recorder.ts / implicit-marvel.ts), NOT `run_*`. They are scanned as well
+      // as the session-end archive (guidance-archive.jsonl below) because a
+      // session whose SessionEnd hook didn't fire has its corrections only here.
+      // Mirror utility-ledger's gatherRecentRuns: take real run dirs, skipping
+      // dot/underscore meta dirs (.cache, _aggregate, ...).
       const runDirs = fs
-        .readdirSync(runsDir)
-        .filter((name) => name.startsWith("run_"))
-        .map((name) => path.join(runsDir, name));
+        .readdirSync(runsDir, { withFileTypes: true })
+        .filter(
+          (e) =>
+            e.isDirectory() &&
+            !e.name.startsWith(".") &&
+            !e.name.startsWith("_"),
+        )
+        .map((e) => path.join(runsDir, e.name));
 
       for (const runDir of runDirs) {
         const guidancePath = path.join(runDir, "guidance.jsonl");
@@ -262,9 +195,21 @@ export async function findDomainCandidates(
     return { candidates: [], totalGuidance: 0 };
   }
 
-  // Filter to corrections and directions only
+  // Corrections that are still awaiting reflection — nothing else.
+  //
+  // `direction` is deliberately excluded. It is the classifier's CATCH-ALL:
+  // hooks/user-prompt-submit.ts rewrites the shared classifier's
+  // "clarification" fallback to "direction", so every prompt matching no
+  // pattern lands here, greetings and slash commands included. Until capture
+  // can distinguish a matched direction from an unmatched one, harvesting the
+  // bucket harvests noise.
+  //
+  // `=== "pending"` and not `!== "rejected"`: rows written before
+  // reflectionStatus existed carry undefined, and undefined !== "rejected"
+  // would let all of them through. The manual path,
+  // .claude/skills/marvel-reflect, filters on the same two fields.
   const actionable = allGuidance.filter(
-    (g) => g.type === "correction" || g.type === "direction"
+    (g) => g.type === "correction" && g.reflectionStatus === "pending"
   );
 
   // Deduplicate by content similarity (exact match for now)
@@ -279,15 +224,32 @@ export async function findDomainCandidates(
   }
 
   // Load existing packs to check for duplicates
-  const packs = await loadAllPacks(marvelRoot);
+  const { packs } = await loadAllPacks();
   const existingLessons = new Set<string>();
+  // Per-pack lesson titles, for the near-duplicate check at promotion time.
+  const existingTitlesByPack = new Map<string, string[]>();
   for (const pack of packs) {
+    const titles: string[] = [];
     for (const lesson of pack.lessons) {
       existingLessons.add(lesson.actionable.trim().toLowerCase());
+      if (lesson.title) titles.push(lesson.title);
     }
+    existingTitlesByPack.set(pack.metadata.name, titles);
   }
 
   const candidates: LessonCandidate[] = [];
+
+  // Determine whether to attempt LLM generalization
+  const skipLLM = options?.skipGeneralization || unique.length > MAX_LLM_CANDIDATES;
+  if (unique.length > MAX_LLM_CANDIDATES && !options?.skipGeneralization) {
+    logDebug(
+      `${unique.length} candidates exceeds cap of ${MAX_LLM_CANDIDATES} — skipping LLM generalization`,
+      context,
+    );
+  }
+
+  let llmFailed = false;
+  const loopStart = Date.now();
 
   for (const g of unique) {
     // Skip if already exists as a lesson
@@ -295,26 +257,75 @@ export async function findDomainCandidates(
       continue;
     }
 
-    // Determine target pack from category
-    const suggestedPack = g.category || "code-standards-typescript";
+    // Determine target pack from category. Resolve the detector category to its
+    // pack so aliased-category corrections route to the real pack instead of failing
+    // the packExists check below and being silently dropped.
+    const suggestedPack = g.category
+      ? resolveCategoryToPack(g.category)
+      : repoConfig().packs.defaultPack;
+
+    if (suggestedPack === null) {
+      logWarn('candidate dropped: it has no category, and packs.defaultPack in marvel/repo.json is null', context);
+      continue;
+    }
 
     // Check pack actually exists
     const packExists = packs.some((p) => p.metadata.name === suggestedPack);
     if (!packExists) {
+      // detectCategory matches by substring, so a genuine correction can resolve
+      // to a category listed in `packs.categoriesWithoutPack` and be dropped here.
+      //
+      // logWarn, not logDebug: logDebug early-returns unless MARVEL_DEBUG is
+      // "1"/"true", which is not the state any normal promote run is in. This is
+      // the one drop path in this function that loses real data, so it is the
+      // one that must not be gated. The sibling logDebug drops here
+      // (near-duplicate skip, LLM budget/failure) are routine and correctly stay
+      // debug-only.
+      logWarn(
+        `candidate dropped: category ${JSON.stringify(g.category)} → pack "${suggestedPack}" does not exist`,
+        context,
+      );
       continue;
     }
 
     // Transform guidance → lesson (generalize with LLM if available)
-    const generalized = generalizeLessonWithLLM(g.content, g.category || "general", context);
+    let generalized: { title: string; description: string; actionable: string } | null = null;
+
+    if (!skipLLM && !llmFailed) {
+      // Check time budget before each LLM call
+      if (Date.now() - loopStart > LLM_BUDGET_MS) {
+        logDebug("LLM time budget exceeded — using verbatim for remaining candidates", context);
+        llmFailed = true;
+      } else {
+        generalized = generalizeLessonWithLLM(g.content, g.category || "general", context);
+        if (!generalized) {
+          logDebug("LLM failed — skipping generalization for remaining candidates", context);
+          llmFailed = true;
+        }
+      }
+    }
+
     const fallbackTitle = g.content.split(/[.!?\n]/)[0].trim().slice(0, 80);
     const suggestedLesson: Lesson = {
       timestamp: new Date().toISOString(),
-      run_id: g.run_id,
+      run_id: g.runId,
       category: g.category || "general",
       title: generalized?.title || fallbackTitle,
       description: generalized?.description || g.content,
       actionable: generalized?.actionable || g.content,
     };
+
+    // Consolidate on promote: skip a candidate whose GENERALIZED title is a
+    // near-duplicate of an existing lesson in the target pack — or of a sibling
+    // candidate already accepted for that pack this run. This is the real dedup
+    // (the exact-match check above compares raw guidance, which rarely fires);
+    // it reuses the same titleSimilarity/threshold as /marvel-refresh-pack.
+    const packTitles = existingTitlesByPack.get(suggestedPack);
+    if (packTitles && isNearDuplicateTitle(suggestedLesson.title, packTitles)) {
+      logDebug(`Skipping near-duplicate promotion: "${suggestedLesson.title}"`, context);
+      continue;
+    }
+    packTitles?.push(suggestedLesson.title);
 
     candidates.push({
       guidance: g,
@@ -335,70 +346,6 @@ export async function findDomainCandidates(
 }
 
 // ─── Commit Promotions ──────────────────────────────────────────
-
-/**
- * Commit approved security rules to allowlist.json.
- */
-export function commitSecurityPromotions(
-  rules: ExternalRule[],
-  context: LogContext
-): { added: number } {
-  if (rules.length === 0) {
-    return { added: 0 };
-  }
-
-  const allowlistPath = path.join(getSecurityDir(), "allowlist.json");
-
-  const existing = safeReadJson<RuleFile>(allowlistPath, context) || { rules: [] };
-  const existingIds = new Set(existing.rules.map((r) => r.id));
-
-  let added = 0;
-  for (const rule of rules) {
-    // Generate a promotion-prefixed ID to avoid conflicts
-    const promotedRule: ExternalRule = {
-      ...rule,
-      id: existingIds.has(rule.id) ? `promoted-${Date.now()}-${rule.id}` : rule.id,
-    };
-    existing.rules.push(promotedRule);
-    added++;
-  }
-
-  safeWriteJson(allowlistPath, existing, context);
-  logDebug(`Committed ${added} security promotions`, context);
-
-  // Clean promoted entries from learned.jsonl
-  cleanPromotedFromLearned(rules, context);
-
-  return { added };
-}
-
-/**
- * Remove promoted rules from learned.jsonl to avoid re-suggesting.
- */
-function cleanPromotedFromLearned(
-  promotedRules: ExternalRule[],
-  context: LogContext
-): void {
-  const learnedPath = path.join(getSecurityDir(), "learned.jsonl");
-
-  const entries = safeParseJsonl<LearnedRuleEntry>(learnedPath, context);
-  if (entries.length === 0) return;
-
-  const promotedPatterns = new Set(promotedRules.map((r) => `${r.type}:${r.pattern}`));
-  const remaining = entries.filter(
-    (e) => !promotedPatterns.has(`${e.type}:${e.pattern}`)
-  );
-
-  // Rewrite the file with remaining entries
-  const content = remaining.map((e) => JSON.stringify(e)).join("\n") + (remaining.length ? "\n" : "");
-  try {
-    fs.writeFileSync(learnedPath, content, { mode: 0o600 });
-    logDebug(`Cleaned ${entries.length - remaining.length} promoted entries from learned.jsonl`, context);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    logWarn(`Failed to clean learned.jsonl: ${message}`, context);
-  }
-}
 
 /**
  * Commit approved domain lessons to their pack's lessons.jsonl.
@@ -434,19 +381,15 @@ export function commitDomainPromotions(
 // ─── Full Report ────────────────────────────────────────────────
 
 /**
- * Generate a full promotion report (security + domain).
+ * Generate a promotion report.
  */
 export async function generatePromotionReport(
   context: LogContext
 ): Promise<PromotionReport> {
   const marvelRoot = findMarvelRoot();
-  const security = findSecurityCandidates(context);
   const domain = marvelRoot
     ? await findDomainCandidates(marvelRoot, context)
     : { candidates: [], totalGuidance: 0 };
 
-  return {
-    security,
-    domain,
-  };
+  return { domain };
 }

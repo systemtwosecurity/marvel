@@ -1,302 +1,170 @@
-# MARVEL System Documentation
-
-MARVEL (Model-Augmented Reasoning, Verification, Execution, and Learning) is a hook-based knowledge and safety system for Claude Code. It intercepts tool calls during a Claude Code session, injects contextually relevant guidance from curated knowledge packs, evaluates bash commands through a multi-layer security gate, and learns from user corrections over time.
-
-This document covers the internal architecture of the MARVEL system. For installation and quick-start instructions, see the root `README.md`.
-
-## Directory Structure
-
-```
-marvel/
-├── packs/                    # Knowledge packs
-│   ├── _pack.schema.json     # JSON Schema for pack.json validation
-│   ├── code-quality/         # Starter pack: TypeScript code quality
-│   ├── git-workflow/         # Starter pack: Git conventions
-│   ├── testing/              # Starter pack: Test best practices
-│   └── security/             # Starter pack: Security patterns
-├── security/                 # Security gate configuration
-│   ├── config.json           # Agent evaluator settings
-│   ├── allowlist.json        # Known-safe command patterns
-│   ├── denylist.json         # Known-dangerous command patterns
-│   ├── learned.jsonl         # User-approved patterns (gitignored)
-│   ├── suggestions.jsonl     # LLM-suggested rules (gitignored)
-│   ├── decisions.jsonl       # Decision audit log (gitignored)
-│   └── agent-evaluations.jsonl  # LLM evaluation traces (gitignored)
-├── specs/                    # Feature specifications
-│   ├── active/               # Specs currently being implemented
-│   ├── backlog/              # Planned specs
-│   ├── completed/            # Finished specs
-│   └── templates/            # Spec templates
-├── runs/                     # Session trace data (gitignored)
-│   └── run_YYYYMMDD_HHMMSS/ # Per-session directory
-│       ├── run.json          # Run state (packs, tool counts, reflection)
-│       ├── tool_calls.jsonl  # Tool call trace
-│       ├── guidance.jsonl    # Captured user guidance
-│       ├── injections.jsonl  # Pack injection records
-│       ├── lesson-outcomes.jsonl  # Per-lesson outcome stats
-│       ├── reflection-pre-<taskId>.json   # PreReflection (assumptions, plan)
-│       ├── reflection-post-<taskId>.json  # PostReflection (validated/invalidated)
-│       └── security-metrics.json  # Security gate statistics
-└── tools/
-    └── hooks/                # Hook daemon implementation
-        ├── src/              # TypeScript source
-        │   ├── daemon.ts     # Dual-transport daemon (Unix socket + HTTP)
-        │   ├── hooks/        # Hook handlers
-        │   ├── lib/          # Shared utilities
-        │   │   ├── reflection.ts   # PreReflection/PostReflection generator
-        │   │   ├── dashboard.ts    # HTML dashboard renderer
-        │   │   └── ...             # Security, guidance, file ops, etc.
-        │   ├── loaders/      # Pack and lesson loading
-        │   └── schema/       # Settings validation
-        ├── scripts/
-        │   └── marvel-hook.sh  # Shell entry point for all hooks
-        ├── dist/             # Built output (gitignored)
-        │   └── daemon.bundle.js  # Bundled daemon
-        ├── package.json
-        └── tsconfig.json
-```
-
-## Hook System
-
-MARVEL registers handlers for all Claude Code hook events via `.claude/settings.json`. Hook invocations flow through either a shell entry point (`marvel-hook.sh` over Unix socket) or HTTP POST (for supported events), both routing to a per-project daemon.
-
-### Hook Lifecycle
-
-1. Claude Code fires a hook event (e.g., `PreToolUse` before a file edit)
-2. The event is delivered to the daemon via one of two transports:
-   - **Command hooks**: `marvel-hook.sh` reads JSON from stdin and sends it over Unix socket (`nc -U`)
-   - **HTTP hooks**: Claude Code POSTs JSON directly to `http://127.0.0.1:PORT/hooks/:hookType`
-3. The daemon dispatches to the appropriate handler
-4. The handler returns JSON, which Claude Code processes
-
-### Hook Events
-
-| Event | When | What MARVEL Does |
-|-------|------|------------------|
-| `SessionStart` | Claude Code session begins | Create run directory, load packs, initialize reflection state |
-| `PreToolUse` | Before Bash, Edit, Write, or Read | Inject matching lessons; inject active reflection context (assumptions, risks); run security gate for Bash |
-| `PostToolUse` | After Edit, Write, Bash, Read, Grep, or Glob | Track tool outcomes, learn from approved commands, record verification results and files modified into active reflection |
-| `PostToolUseFailure` | After Edit, Write, or Bash fails | Record failure, track verification failures into active reflection |
-| `UserPromptSubmit` | User sends a message | Classify guidance; detect task boundaries → create PreReflection (task_start) or close PostReflection (task_end) |
-| `PermissionRequest` | Bash command needs approval | Run through 4-layer security gate |
-| `PreCompact` | Before context window compaction | Summarize MARVEL state including active reflection for the compacted context |
-| `Stop` | Session stopping | Close any open reflection, correlate outcomes, update lesson utility scores, surface promotion candidates |
-| `SubagentStart` | Subagent spawned | Track subagent lifecycle |
-| `SubagentStop` | Subagent finished | Record subagent results |
-| `Notification` | System notification | Handle notification events |
-| `TeammateIdle` | Teammate becomes idle | Respond to idle events |
-| `TaskCompleted` | Task marked complete | Record task completion |
-| `SessionEnd` | Session ending | Remove session from set; shut down if last |
-
-## Relevance Scoring
-
-When a `PreToolUse` hook fires for a file operation, MARVEL scores every loaded pack against the target file to decide which lessons to inject.
-
-### Scoring Weights
-
-| Signal | Weight | Description |
-|--------|--------|-------------|
-| `FILE_PATTERN_MATCH` | 15 | File path matches a pack's `references.code_paths` |
-| `EXTENSION_MATCH` | 5 | File extension matches the pack's `applies_to.extensions` |
-| `SENSITIVE_PATH` | 20 | File matches a pack's `sensitive_paths` glob pattern |
-| `RECENT_CORRECTION` | 20 | User recently corrected something in this pack's category (up to 3x) |
-| `CATEGORY_MATCH` | 8 | Recent guidance matches the pack's categories |
-| `DEPENDENCY_BOOST` | 3 | Pack is a dependency of another relevant pack |
+# MARVEL in this repository
+
+MARVEL's hooks add this repository's lessons to an agent's context, record corrections, and check shell commands. Its
+skills take a change from a plan to a merged pull request.
 
-### Thresholds
+## How a session runs
 
-- **Strong signal** (code path, sensitive path, or recent correction): minimum score of 10
-- **Weak signal** (extension match only): minimum score of 20
-- **Maximum packs per injection**: 4
+The hooks are registered in `.claude/settings.json`. Nothing has to be started by hand.
 
-### Path Keyword Boosting
+1. **A session starts.** MARVEL creates a run directory and gives the model the session context: how to search lessons,
+   the lessons of packs with `inject_policy: session`, and the list of situation triggers.
+2. **You type a prompt.** It is stored in the run directory. A prompt that corrects the agent is marked, and lessons
+   that match the prompt are added to the context.
+3. **The agent edits a file.** The lessons that match the file are added first, at most 4 lessons and 1,600 characters
+   an edit.
+4. **The agent runs a command.** The Bash gate refuses it if it matches a deny rule. Lessons whose trigger matches the
+   command, the text of an edit, or a command that failed are added.
+5. **The agent stops.** MARVEL may show you a note about unfinished work. It never makes the agent continue. See
+   [STOP_POLICY.md](tools/hooks/STOP_POLICY.md).
+6. **You run `/marvel-reflect`.** Corrections you approve become lessons.
 
-File paths containing certain keywords boost packs with matching categories:
+A script that rewrites files (`sed`, a Python loop) gets no per-edit lessons, because those are added only on an Edit or
+Write that names a file.
 
-| Keyword | Boosted Categories |
-|---------|-------------------|
-| `test`, `spec` | testing, test-quality |
-| `auth`, `middleware` | security, auth |
-| `config`, `env` | configuration |
-| `schema`, `migration` | database, schema |
+## Start here
 
-Projects can extend this mapping by modifying `relevance.ts`.
+- `/marvel-tour` introduces the packs, `/marvel-status` shows the current run, and `/marvel-why` explains the last
+  injection.
+- `/marvel-autonomous-work` delivers a ticket. It runs the stages in `tools/agent-skills/stages.json`: plan, build,
+  verify, review when the risk calls for it, commit, triage, and reflect after the merge. Each stage is also a skill of
+  its own.
+- `/marvel-teach` adds a lesson.
 
-## Pack Structure
+## Set up this repository
 
-Each pack is a directory under `marvel/packs/` containing three files:
+| File                                                             | Holds                                                                                    |
+| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `conventions/README.md`                                          | Facts every skill and agent needs: tracker, tasks, tests, pull requests                  |
+| `conventions/skills/<skill>.md`, `conventions/agents/<agent>.md` | What one skill or agent does differently here                                            |
+| `repo.json`                                                      | Settings the engine reads: base branch, verify commands, pack maps, telemetry            |
+| `packs/`                                                         | Your lessons                                                                             |
+| `security/allowlist.json`, `security/denylist.json`              | Rules for shell commands, added to the built-in ones                                     |
+| `security/config.json`                                           | The LLM evaluator: on or off, model, limits                                              |
+| `tools/hooks/src/repo/extensions.ts`                             | Your own edit gates, nudges, scans and verify planner. Rebuild the engine after a change |
+| `security/local.json`                                            | Your own overrides (`allowRules`, `denyRules`, `agentEvaluator`). Git ignores it         |
 
-### pack.json
+An update of MARVEL leaves these alone, with one exception: in `security/allowlist.json` it updates the rules it shipped
+and you did not change. It also keeps a skill or an agent you edited, and names it. It replaces the other files it
+installed under `marvel/`.
 
-Metadata that controls when the pack's lessons are injected. Validated against `_pack.schema.json`.
+A rule in `security/denylist.json` needs an id of its own: one that reuses the id of a built-in rule is ignored, so a
+built-in deny rule cannot be loosened there. The list may be empty.
 
-Required fields:
-- `name` -- Must match the directory name (lowercase, hyphenated)
-- `version` -- Semantic version string
-- `owner` -- Team or individual responsible
+## Knowledge packs
 
-Optional fields:
-- `description` -- Brief description of the pack's purpose
-- `categories` -- Knowledge domains (used for relevance scoring)
-- `applies_to.extensions` -- File extensions that trigger this pack
-- `depends_on` -- Other packs this pack depends on
-- `sensitive_paths` -- Glob patterns for high-importance files
-- `excludes_paths` -- Path prefixes where this pack should not inject
-- `references.code_paths` -- Key file paths in the codebase
-- `references.doc_links` -- External documentation URLs
+A pack is a directory in `packs/`:
 
-### guardrails.md
+- `pack.json`: name, version, owner, and the files it applies to ([schema](packs/_pack.schema.json))
+- `lessons.jsonl`: the lessons, one JSON object per line ([schema](packs/_lesson.schema.json))
+- `guardrails.md`: the same rules as prose. `/marvel-review` reads it. Hooks do not inject it
+- `README.md`: what the pack covers
 
-Human-readable rules and conventions. This file is injected into Claude's context when the pack is relevant. Write clear, actionable instructions organized by topic.
+A lesson needs a `timestamp`, a `title` and an `actionable`. It reaches an agent only if something brings it up: the
+files in `applies_to`, a command, content or failure trigger, a situation trigger, or a pack with
+`inject_policy: session`. `marvel check lessons` lists the lessons nothing delivers. [TERMINOLOGY.md](TERMINOLOGY.md)
+defines each kind of trigger.
 
-### lessons.jsonl
+A lesson counts for less as it ages. `/marvel-validate` marks one as still true.
 
-Machine-learned lessons, one JSON object per line. Lessons are appended automatically by the `/marvel-reflect` skill or manually by the user.
+## Blocking and advice
 
-Each lesson contains:
-- `timestamp` -- When the lesson was created
-- `category` -- Knowledge domain
-- `title` -- Short identifier
-- `description` -- What the lesson teaches
-- `actionable` -- Concrete instruction for Claude to follow
-- `run_id` -- Session that created the lesson (optional)
-- `utility_score` -- Effectiveness rating from `/marvel-health` (optional)
-- `injection_count` -- How many times this lesson has been injected (optional)
+The Bash gate and the permission gate can refuse. Everything else is text the model reads.
 
-## Lesson Lifecycle
+- The **Bash gate** runs before every Bash command and refuses one that matches a deny rule.
+- The **permission gate** runs when Claude Code is about to ask you for permission. An allow rule approves, a deny rule
+  refuses, and an LLM check looks at the rest. The LLM can refuse and can never approve.
 
-1. **Capture** -- `UserPromptSubmit` hook detects a user correction or direction
-2. **Classify** -- Guidance is categorized (correction, direction, task boundary, etc.)
-3. **Store** -- Guidance is written to the run's `guidance.jsonl`
-4. **Reflect** -- The `/marvel-reflect` skill reviews guidance and extracts lessons
-5. **Promote** -- Lessons with sufficient confidence are appended to the target pack's `lessons.jsonl`
-6. **Inject** -- Future `PreToolUse` hooks include the lesson when the pack is relevant
-7. **Evolve** -- The `/marvel-evolve` skill graduates high-utility lessons into `guardrails.md` and prunes stale ones
+A deny is a decision for you to make: run the command yourself, or change the rule. An agent should not reword a command
+to get past it.
 
-## Reflection System
+## Hooks
 
-MARVEL uses a prediction-validation loop to learn from task execution, not just user corrections. Before a task begins, a **PreReflection** records what MARVEL expects to happen. After execution, a **PostReflection** compares the actual outcome against those predictions.
+Every hook runs `tools/hooks/scripts/marvel-hook.sh`.
 
-### PreReflection (before execution)
+| Event                              | What it does                                                                        |
+| ---------------------------------- | ----------------------------------------------------------------------------------- |
+| `SessionStart`                     | Creates the run and adds the session context                                        |
+| `UserPromptSubmit`                 | Records the prompt, marks corrections, adds matching lessons                        |
+| `PreToolUse`                       | Bash gate; lessons for edits and commands                                           |
+| `PermissionRequest`                | Permission gate                                                                     |
+| `PostToolUse`                      | Records the call and check results; runs the format and lint step on an edited file |
+| `PostToolUseFailure`               | Records the failure and adds lessons that match it                                  |
+| `SubagentStart`, `SubagentStop`    | Gives a subagent its lessons; records its start and end                             |
+| `Stop`                             | Writes the run's outcome and shows notes                                            |
+| `PreCompact`                       | Lets lessons be added again after a compaction                                      |
+| `SessionEnd`                       | Closes the run and archives its guidance                                            |
+| `WorktreeCreate`, `WorktreeRemove` | Creates and removes worktrees for isolated agents under `.claude/worktrees/`        |
 
-Created when `UserPromptSubmit` detects a task_start pattern (e.g., "Add error handling to the API client"). Contains:
+The other registered events are only logged. [tools/hooks/README.md](tools/hooks/README.md) has the details.
 
-- **Plan** — high-level steps derived from the task description
-- **Assumptions** — what MARVEL expects to hold true (e.g., "Existing code follows established patterns", "Test suite is comprehensive and passing")
-- **Risks** — detected from sensitive path patterns (auth, security, migration)
-- **Confidence** — 0-1 score adjusted by risk factors and pack coverage
-- **Expected verification** — lint, typecheck, test, build
+## Command line
 
-Assumptions are derived from the active packs. The `code-quality` pack contributes pattern-related assumptions; the `testing` pack contributes test assumptions; etc.
-
-### PostReflection (after execution)
-
-Created when a task ends (task_end detected, new task starts, or session stops). Compares against the PreReflection:
-
-- **Actual outcome** — success/failure with failure stage (lint, test, build, typecheck)
-- **Assumptions validated** — assumptions with no contradicting evidence
-- **Assumptions invalidated** — assumptions disproven by verification failures or user corrections
-- **Confidence delta** — adjusted based on outcome (+0.15 for clean success, -0.2 per failure)
-- **Next steps** — suggested follow-ups for failures
-
-### How hooks participate
-
-| Hook | Reflection Role |
-|------|----------------|
-| `SessionStart` | Initialize `activeReflection` in run state |
-| `UserPromptSubmit` | Detect task boundaries → create PreReflection / close PostReflection |
-| `PreToolUse` | Inject `<marvel-reflection>` context block with assumptions and risks |
-| `PostToolUse` | Track verification results (lint/test/build/typecheck pass) and files modified |
-| `PostToolUseFailure` | Track verification failures |
-| `Stop` | Close any open reflection, include summary in stop message |
-| `PreCompact` | Preserve active reflection state across context compaction |
-
-### Learning from reflections
-
-Invalidated assumptions feed into the existing learning loop:
-
-1. **Assumption invalidated** → the associated pack's lessons were insufficient → utility score reduced
-2. **All assumptions validated** → lessons were effective → utility score boosted
-3. **Reflection summary** surfaced at session end alongside promotion candidates
-
-This means MARVEL learns not just from explicit user corrections but from its own prediction failures — test failures, lint errors, and build breakages all contribute to the feedback loop.
-
-### Storage
-
-Reflections are stored as pretty-printed JSON in the run directory:
-- `reflection-pre-<taskId>.json` — PreReflection
-- `reflection-post-<taskId>.json` — PostReflection
-
-Task IDs are derived from timestamp (`task_HHmmss`), unique within a run.
-
-## Trace Storage
-
-Each session creates a run directory under `marvel/runs/` containing:
-
-- `run.json` -- Run state (active packs, tool call count, correction count, active reflection, timestamps)
-- `tool_calls.jsonl` -- Chronological log of tool calls with input/output summaries
-- `guidance.jsonl` -- User guidance captured during the session
-- `injections.jsonl` -- Record of which packs/lessons were injected for which files
-- `lesson-outcomes.jsonl` -- Per-lesson outcome stats (injection count vs correction count)
-- `reflection-pre-<taskId>.json` -- PreReflection: plan, assumptions, risks, confidence
-- `reflection-post-<taskId>.json` -- PostReflection: actual outcome, assumptions validated/invalidated
-- `security-metrics.json` -- Security gate decision statistics
-
-Run directories are gitignored. They persist locally for analysis via `/marvel-health` and `pnpm analyze-decisions`.
-
-## Daemon Architecture
-
-The daemon (`daemon.ts`) is a Node.js process with dual transport:
-
-1. **Unix socket** at `$TMPDIR/mhd-{uid}/p-project-{hash}.sock` — used by `marvel-hook.sh` for command-type hooks
-2. **HTTP server** on `127.0.0.1:<PORT>` — used for HTTP-type hooks, the dashboard, and external integrations
-3. Keeps all packs loaded in memory (no disk I/O per hook call)
-4. Dispatches incoming requests to the appropriate hook handler
-5. Collects per-hook metrics (call count, latency, errors)
-6. Tracks active sessions and self-terminates when the last session ends
-
-### HTTP Endpoints
-
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/hooks/:hookType` | POST | Invoke a hook handler (same as Unix socket path) |
-| `/health` | GET | Daemon status JSON (metrics, sessions, uptime) |
-| `/dashboard` | GET | Styled HTML dashboard with real-time metrics |
-
-The HTTP port is deterministic (derived from project directory hash, range 10000-65000) and written to `$TMPDIR/mhd-{uid}/p-{daemon-id}.port`. The dashboard is accessible at `http://127.0.0.1:PORT/dashboard`.
-
-### Scoping
-
-- Daemons are keyed on the hash of `CLAUDE_PROJECT_DIR` (one per project directory)
-- All sessions sharing a project directory (main session, subagents, peer CLI instances) share one daemon
-- Session tracking is handled internally by the daemon, not by the shell script
-
-### Startup
-
-1. `marvel-hook.sh` checks for an existing socket
-2. If no socket, it spawns `node daemon.bundle.js start {daemon-id}` in the background
-3. Waits up to 500ms for the socket to appear
-4. Sends the hook request over the socket via `nc -U`
-5. The HTTP server starts alongside the socket server (non-fatal if port is unavailable)
-
-### Management
-
-Use `bin/marvel-daemon` to inspect and manage daemons:
+`marvel/tools/hooks/scripts/marvel <subcommand>` works from any directory in the repository. `--help` lists every
+subcommand.
 
 ```bash
-bin/marvel-daemon list       # Show all daemons with PID, socket, and log info
-bin/marvel-daemon status     # Show daemon for current directory
-bin/marvel-daemon log        # Tail the daemon log
-bin/marvel-daemon restart    # Kill daemon (restarts automatically on next hook)
-bin/marvel-daemon cleanup    # Remove stale PID/socket files for dead daemons
+marvel/tools/hooks/scripts/marvel verify </dev/null    # run this repository's checks
+marvel/tools/hooks/scripts/marvel query packs          # list the packs
+marvel/tools/hooks/scripts/marvel lesson <id>          # print one lesson
+marvel/tools/hooks/scripts/marvel check lessons        # find lessons that nothing delivers
 ```
 
-## Adding to a Project
+After a fresh clone, or if the hooks do nothing, install and build the engine:
 
-See the root `README.md` for installation instructions via `bin/marvel-init`, or manually:
+```bash
+cd marvel/tools/hooks && pnpm install && pnpm build
+```
 
-1. Copy `marvel/` into your project
-2. Merge hook registrations into `.claude/settings.json`
-3. Add the MARVEL section to your `CLAUDE.md`
-4. Add gitignore entries for `marvel/runs/` and learned rule files
-5. Run `cd marvel/tools/hooks && pnpm install && pnpm build`
+## Run directory
+
+Each session writes to `runs/<branch>--<time>-<random>/`, which git ignores.
+
+| File                  | Holds                                                        |
+| --------------------- | ------------------------------------------------------------ |
+| `run.json`            | Session state                                                |
+| `guidance.jsonl`      | Your prompts, with their type and whether they were promoted |
+| `tool_calls.jsonl`    | One summary line for each tool call                          |
+| `injections.jsonl`    | The lessons that were added, and for which file or trigger   |
+| `verifications.jsonl` | Results of the checks run in the session                     |
+| `outcome.json`        | The run's outcome                                            |
+
+A scrubber removes tokens, keys and passwords it recognises before these files are written. It does not remove anything
+else you type.
+
+## What leaves your machine
+
+By default MARVEL sends no telemetry. The hooks use the network for these:
+
+- **The permission gate's LLM check**, which is on by default and uses your Claude account. It sends a request that no
+  rule decided, after the scrubber: for Bash the command and its description, for another tool its name and up to 400
+  characters of its input. Turn it off with `agent_evaluator.enabled: false` in `security/config.json`, or for yourself
+  with `{ "agentEvaluator": { "enabled": false } }` in `security/local.json`.
+- **Creating an agent worktree**, which runs `git fetch origin`.
+
+These happen only when you or a skill run them:
+
+- `marvel conflicts`, which the skills that add lessons use, sends the new lesson and similar ones to Claude through
+  `claude -p` to find contradictions.
+- `marvel metric`, `marvel dispositions` and the pull request scripts read GitHub through `gh` or the GitHub API.
+- `marvel proposals`, which `/marvel-reflect` can use, reads the past week's events back from the analytics project you
+  configured, with the key in `POSTHOG_MARVEL_API_KEY`.
+- `marvel sync` downloads newer versions of skills copied from other repositories.
+
+**Telemetry.** `telemetry` in `repo.json` is `null`, and nothing is sent. If you set it to an analytics project of your
+own, MARVEL sends that project these events. The first three carry free text, after the scrubber:
+
+| Event                       | What it sends                                                                                                         |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `marvel_correction`         | **The text of a prompt that corrected the agent**, up to 10,240 characters, with the skill, stage and model           |
+| `marvel_lesson_searched`    | **The text of a lesson search**, up to 500 characters, the ids of the lessons found, counts and duration              |
+| `marvel_stop`               | The rule that stopped a push or a CI run, what was done about it, and up to 500 characters of detail                  |
+| `marvel_lesson_injected`    | The id and pack of a lesson, and what brought it up                                                                   |
+| `marvel_pack_changed`       | The pack or skill that `/marvel-reflect` or `/marvel-teach` changed                                                   |
+| `marvel_review_disposition` | From `marvel dispositions`: repository, pull request and comment numbers, who replied, and what became of the finding |
+| `marvel_scrub`              | How many secrets of each kind the scrubber replaced in a text it sent                                                 |
+| `marvel_mcp_started`        | That the lesson-search server started, how long it took, whether it was built first, and why the last start failed    |
+| `marvel_mcp_stopped`        | That it stopped, why, how long it ran and how many calls it answered                                                  |
+
+Every event also carries your GitHub login, or a hash of your git email when there is none, the commit, and which agent
+was running. Tell your team before you turn it on. `MARVEL_TELEMETRY=0` in a person's environment turns it off for them.
