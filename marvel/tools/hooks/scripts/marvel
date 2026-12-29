@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Copyright 2026 Detections AI
+# SPDX-License-Identifier: Apache-2.0
+#
+# The MARVEL command line, runnable from any directory of the host repository:
+#
+#   marvel/tools/hooks/scripts/marvel <subcommand> [arguments]
+#
+# Self-locating, so it works whether the engine sits in its own repository or was
+# copied into another one. Source runs through tsx when the engine's own
+# dependencies or the host's provide it, so an engine edit takes effect without a
+# build; otherwise the built bundle runs. The caller's working directory, stdin
+# and exit code pass through untouched.
+
+set -euo pipefail
+# With CDPATH set, `cd` prints the directory it finds, and the paths captured below would hold it twice.
+unset CDPATH
+
+# A session started from the Dock has no `mise activate`, so node may be missing from PATH (as in marvel-hook.sh).
+MISE_SHIMS_DIR="${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims"
+if [ -d "$MISE_SHIMS_DIR" ] && ! command -v node >/dev/null 2>&1; then
+  export PATH="$MISE_SHIMS_DIR:$PATH"
+fi
+
+# A link on PATH points at this file; the engine is beside the file, not the link.
+SELF="${BASH_SOURCE[0]}"
+while [ -L "$SELF" ]; do
+  LINK="$(readlink "$SELF")"
+  case "$LINK" in
+    /*) SELF="$LINK" ;;
+    *) SELF="$(dirname "$SELF")/$LINK" ;;
+  esac
+done
+HOOKS_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
+CLI_SOURCE="$HOOKS_DIR/src/cli.ts"
+# Without it tsx reads the tsconfig.json of the caller's directory, whose `paths` can remap an import.
+TSCONFIG="$HOOKS_DIR/tsconfig.json"
+
+if [ -x "$HOOKS_DIR/node_modules/.bin/tsx" ]; then
+  exec "$HOOKS_DIR/node_modules/.bin/tsx" --tsconfig "$TSCONFIG" "$CLI_SOURCE" "$@"
+fi
+
+# In a workspace the root carries tsx, and the engine's own node_modules shows that its dependencies are installed.
+# Inside a git hook GIT_DIR is set, and git would answer with the hooks directory.
+if [ -d "$HOOKS_DIR/node_modules" ] && HOST_ROOT="$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$HOOKS_DIR" rev-parse --show-toplevel 2>/dev/null)" && [ -x "$HOST_ROOT/node_modules/.bin/tsx" ]; then
+  exec "$HOST_ROOT/node_modules/.bin/tsx" --tsconfig "$TSCONFIG" "$CLI_SOURCE" "$@"
+fi
+
+if [ -f "$HOOKS_DIR/dist/cli.cjs" ]; then
+  exec node "$HOOKS_DIR/dist/cli.cjs" "$@"
+fi
+
+echo "marvel: the engine's dependencies are not installed. Run: (cd \"$HOOKS_DIR\" && pnpm install && pnpm build)" >&2
+exit 127

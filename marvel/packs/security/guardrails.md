@@ -4,7 +4,7 @@ Security best practices for input validation, secret management, and safe coding
 
 ## Validate at Boundaries
 
-- Validate and sanitize all external input at API boundaries using Zod schemas
+- Validate and sanitize all external input at API boundaries with a runtime schema or validator
 - Never trust client-side validation alone; always re-validate on the server
 - Reject invalid input early with clear, safe error responses
 

@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "pack.json",
+  "$id": "https://schemas.marvel.invalid/pack.json",
   "title": "MARVEL Pack Metadata",
   "description": "Schema for pack.json files in MARVEL packs",
   "type": "object",
@@ -13,8 +13,8 @@
     },
     "version": {
       "type": "string",
-      "description": "Semantic version",
-      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+      "description": "Semantic version or 'hash' if computed at build time",
+      "pattern": "^(\\d+\\.\\d+\\.\\d+|hash|[a-f0-9]{7,40})$"
     },
     "owner": {
       "type": "string",
@@ -26,7 +26,7 @@
     },
     "categories": {
       "type": "array",
-      "description": "Knowledge domains this pack covers",
+      "description": "Knowledge domains this pack covers (e.g., 'testing', 'typescript', 'api')",
       "items": {
         "type": "string",
         "pattern": "^[a-z][a-z0-9-]*$"
@@ -35,24 +35,46 @@
     },
     "applies_to": {
       "type": "object",
-      "description": "When this pack's lessons should be injected",
+      "description": "When this pack's lessons should be injected. `extensions` is a hard gate; the path keys are a second hard gate ANDed with it.",
       "properties": {
         "extensions": {
           "type": "array",
-          "description": "File extensions that trigger this pack",
+          "description": "Filename suffixes that trigger this pack, matched with endsWith — either a dotted extension ('.spec.ts', '.py') or a bare extensionless filename ('Dockerfile', 'Makefile').",
           "items": {
             "type": "string",
-            "pattern": "^\\.[a-z0-9.]+$"
+            "pattern": "^(\\.[a-z0-9.]+|[A-Z][A-Za-z0-9.]*)$"
           }
+        },
+        "paths": {
+          "type": "array",
+          "description": "Path globs the file must match for this pack to be eligible. Unanchored; '*' stops at '/', '**' crosses it, '?' matches one character other than '/', and a pattern with no '*' or '?' is a plain substring match. Merged with `code_paths` and `path_globs`.",
+          "items": { "type": "string" }
+        },
+        "code_paths": {
+          "type": "array",
+          "description": "Alias of `paths`, merged with it. Distinct from `references.code_paths`, which only scores relevance and never gates.",
+          "items": { "type": "string" }
+        },
+        "path_globs": {
+          "type": "array",
+          "description": "Alias of `paths`, merged with it.",
+          "items": { "type": "string" }
         }
       },
       "additionalProperties": false
+    },
+    "inject_policy": {
+      "type": "string",
+      "description": "When this pack should be injected. 'relevance' (default) uses scoring, 'planning' always injects during /marvel-plan, 'always' injects per-edit regardless of context, 'session' lessons are returned once as SessionStart additionalContext (use for meta/discipline packs to keep the prompt cache prefix stable).",
+      "enum": ["relevance", "planning", "always", "session"],
+      "default": "relevance"
     },
     "depends_on": {
       "type": "array",
       "description": "Other packs this pack depends on",
       "items": {
-        "type": "string"
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*(@.+)?$"
       },
       "default": []
     },
@@ -64,13 +86,12 @@
       },
       "default": []
     },
-    "excludes_paths": {
+    "allowed_tools": {
       "type": "array",
-      "description": "Path prefixes where this pack should NOT be injected (e.g. marvel/, node_modules/)",
+      "description": "Tools explicitly allowed for this domain (if not set, all tools allowed)",
       "items": {
         "type": "string"
-      },
-      "default": []
+      }
     },
     "references": {
       "type": "object",

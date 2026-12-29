@@ -1,6 +1,3 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Guardrail Types
  *
@@ -16,12 +13,20 @@ export interface ModuleBoundary {
 }
 
 /**
+ * A compiled path predicate. RegExp satisfies it, so the validator's built-in
+ * sensitive-path regexes and the packs' compiled globs share one list.
+ */
+export interface PathMatcher {
+  test(filePath: string): boolean;
+}
+
+/**
  * Guardrail configuration
  */
 export interface Guardrails {
   allowedTools?: string[];
   forbiddenPaths?: RegExp[];
-  sensitivePaths?: RegExp[];
+  sensitivePaths?: PathMatcher[];
   boundaries?: ModuleBoundary[];
 }
 

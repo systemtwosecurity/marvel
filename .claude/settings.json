@@ -1,19 +1,316 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledMcpjsonServers": [
+    "marvel"
+  ],
   "hooks": {
-    "SessionStart": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh session-start"}]},{"matcher":"compact","hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh post-compact-agents"}]}],
-    "PreToolUse": [{"matcher":"Bash|Edit|Write|Read","hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh pre-tool-use","timeout":90}]}],
-    "UserPromptSubmit": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh user-prompt-submit"}]}],
-    "PostToolUse": [{"matcher":"Edit|Write|Bash|Read|Grep|Glob","hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh post-tool-use"}]}],
-    "PostToolUseFailure": [{"matcher":"Edit|Write|Bash","hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh post-tool-use-failure"}]}],
-    "PermissionRequest": [{"matcher":"Bash","hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh permission-request","timeout":90}]}],
-    "PreCompact": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh pre-compact"}]}],
-    "Stop": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh stop"}]}],
-    "SubagentStart": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh subagent-start"}]}],
-    "SubagentStop": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh subagent-stop"}]}],
-    "Notification": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh notification"}]}],
-    "TeammateIdle": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh teammate-idle"}]}],
-    "TaskCompleted": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh task-completed"}]}],
-    "SessionEnd": [{"hooks":[{"type":"command","command":"\"$CLAUDE_PROJECT_DIR\"/marvel/tools/hooks/scripts/marvel-hook.sh session-end"}]}]
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" session-start"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" pre-tool-use"
+          }
+        ]
+      },
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" pre-tool-use",
+            "timeout": 60,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|Bash|Read|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" post-tool-use"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" format-lint",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" stop"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" pre-compact"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" user-prompt-submit"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" post-tool-use-failure"
+          }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" post-tool-batch"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" subagent-start"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" subagent-stop"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" notification"
+          }
+        ]
+      }
+    ],
+    "TeammateIdle": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" teammate-idle"
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" permission-request"
+          }
+        ]
+      }
+    ],
+    "TaskCompleted": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" task-completed"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" session-end"
+          }
+        ]
+      }
+    ],
+    "ConfigChange": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" config-change"
+          }
+        ]
+      }
+    ],
+    "CwdChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" cwd-changed"
+          }
+        ]
+      }
+    ],
+    "Elicitation": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" elicitation"
+          }
+        ]
+      }
+    ],
+    "ElicitationResult": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" elicitation-result"
+          }
+        ]
+      }
+    ],
+    "FileChanged": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" file-changed"
+          }
+        ]
+      }
+    ],
+    "InstructionsLoaded": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" instructions-loaded"
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" permission-denied"
+          }
+        ]
+      }
+    ],
+    "PostCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" post-compact"
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" stop-failure"
+          }
+        ]
+      }
+    ],
+    "TaskCreated": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" task-created"
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" user-prompt-expansion"
+          }
+        ]
+      }
+    ],
+    "WorktreeCreate": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" worktree-create"
+          }
+        ]
+      }
+    ],
+    "WorktreeRemove": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR}/marvel/tools/hooks/scripts/marvel-hook.sh\" worktree-remove"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "mcp__marvel__marvel_search_lessons"
+    ]
   }
 }

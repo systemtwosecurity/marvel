@@ -1,0 +1,102 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://schemas.marvel.invalid/findings.json",
+  "title": "MARVEL Code Review Findings",
+  "description": "Structured output emitted by review-* subagents inside ```findings code blocks.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["reviewer", "severity", "location", "title", "description"],
+    "properties": {
+      "reviewer": {
+        "type": "string",
+        "description": "Subagent name (e.g. review-security)",
+        "pattern": "^review-[a-z][a-z0-9-]*$"
+      },
+      "id": {
+        "type": "string",
+        "description": "Optional stable id; auto-generated as type-file-line if missing"
+      },
+      "severity": {
+        "type": "string",
+        "enum": ["critical", "high", "medium", "low"]
+      },
+      "autofix_class": {
+        "type": "string",
+        "enum": ["safe_auto", "gated_auto", "manual", "advisory"]
+      },
+      "confidence": {
+        "type": "string",
+        "enum": ["HIGH", "MEDIUM"]
+      },
+      "type": {
+        "type": "string",
+        "description": "Finding category; see Finding type definition for canonical values"
+      },
+      "location": {
+        "type": "object",
+        "required": ["file", "start_line"],
+        "properties": {
+          "file": { "type": "string" },
+          "start_line": { "type": "integer", "minimum": 1 },
+          "end_line": { "type": "integer", "minimum": 1 }
+        },
+        "additionalProperties": false
+      },
+      "title": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 120
+      },
+      "description": {
+        "type": "string",
+        "minLength": 1
+      },
+      "trigger": {
+        "type": "string"
+      },
+      "suggested_fix": {
+        "type": "string",
+        "description": "Replacement text or unified diff hunk"
+      },
+      "pack_match": {
+        "type": "array",
+        "items": { "type": "string" }
+      },
+      "evidence_lessons": {
+        "type": "array",
+        "items": { "type": "string" }
+      },
+      "verification": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": ["READ", "GREP", "LSP", "TYPE_CHECK", "READ_BOTH"]
+          },
+          "details": { "type": "string" }
+        }
+      },
+      "code_flow": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["file", "line", "step", "description"],
+          "properties": {
+            "file": { "type": "string" },
+            "line": { "type": "integer", "minimum": 1 },
+            "step": {
+              "type": "string",
+              "enum": ["SOURCE", "FLOW", "SINK", "MOCK", "ACCESS", "CRASH", "GUARD_MISSING"]
+            },
+            "description": { "type": "string" }
+          }
+        }
+      },
+      "found_by": {
+        "type": "array",
+        "items": { "type": "string" }
+      }
+    }
+  }
+}

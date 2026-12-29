@@ -1,0 +1,134 @@
+{
+  "about": "Sample diffs and the reviewers each must get. marvel/tools/hooks/src/lib/review-roster.spec.ts reads this file. A CI reviewer with its own copy of the selection rule should have a spec that reads it too, so the copies stay one rule. `always` reviewers run on the diff. `notOffered` reviewers are left out. Every other review-*.md agent is offered beside its select_when.",
+  "diffs": [
+    {
+      "name": "an auth change in an API",
+      "files": [
+        { "filename": "apps/gateway/src/auth/login/login.service.ts", "status": "modified" },
+        { "filename": "apps/gateway/src/auth/login/login.dto.ts", "status": "modified" }
+      ],
+      "always": ["review-correctness", "review-security", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "a Python async change",
+      "files": [{ "filename": "services/worker/jobs/runner.py", "status": "modified" }],
+      "always": ["review-correctness", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "a docs-only change",
+      "files": [
+        { "filename": "docs/getting-started.md", "status": "modified" },
+        { "filename": "marvel/README.md", "status": "modified" }
+      ],
+      "always": ["review-correctness"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "a deleted source file",
+      "files": [{ "filename": "apps/gateway/src/app.service.ts", "status": "removed" }],
+      "always": ["review-architecture", "review-correctness", "review-testing"],
+      "notOffered": ["review-learnings-researcher"]
+    },
+    {
+      "name": "a renamed source file",
+      "files": [{ "filename": "apps/gateway/src/app.service.ts", "status": "renamed" }],
+      "always": ["review-architecture", "review-correctness", "review-testing"],
+      "notOffered": ["review-learnings-researcher"]
+    },
+    {
+      "name": "a change across two projects",
+      "files": [
+        { "filename": "apps/gateway/src/app.service.ts", "status": "modified" },
+        { "filename": "services/api/src/main.ts", "status": "modified" }
+      ],
+      "always": ["review-architecture", "review-correctness", "review-testing"],
+      "notOffered": ["review-learnings-researcher"]
+    },
+    {
+      "name": "a workflow change",
+      "files": [{ "filename": ".github/workflows/ci.yml", "status": "modified" }],
+      "always": ["review-architecture", "review-correctness", "review-gate-safety"],
+      "notOffered": ["review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "a MARVEL gate file",
+      "files": [{ "filename": "marvel/tools/hooks/src/lib/mcp-gate.ts", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "a deny rule",
+      "files": [{ "filename": "marvel/security/denylist.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "an allow rule",
+      "files": [{ "filename": "marvel/security/allowlist.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "the evaluator settings",
+      "files": [{ "filename": "marvel/security/config.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "the launcher",
+      "files": [{ "filename": "marvel/tools/hooks/scripts/marvel", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "a second settings file inside the engine",
+      "files": [{ "filename": "marvel/tools/hooks/repo.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "the code that runs edit checks",
+      "files": [{ "filename": "marvel/tools/hooks/src/hooks/post-tool-use.ts", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "the code that runs verify commands",
+      "files": [{ "filename": "marvel/tools/hooks/src/verify/commands-planner.ts", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "the hook settings",
+      "files": [{ "filename": ".claude/settings.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "the code that rewrites a command",
+      "files": [{ "filename": "marvel/tools/hooks/src/lib/style-rewrite.ts", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "the engine's repository settings",
+      "files": [{ "filename": "marvel/repo.json", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety"],
+      "notOffered": ["review-architecture", "review-learnings-researcher", "review-testing"]
+    },
+    {
+      "name": "the engine's repository extensions",
+      "files": [{ "filename": "marvel/tools/hooks/src/repo/extensions.ts", "status": "modified" }],
+      "always": ["review-correctness", "review-gate-safety", "review-testing"],
+      "notOffered": ["review-architecture", "review-learnings-researcher"]
+    },
+    {
+      "name": "a package manifest",
+      "files": [{ "filename": "apps/gateway/package.json", "status": "modified" }],
+      "always": ["review-architecture", "review-correctness"],
+      "notOffered": ["review-learnings-researcher", "review-testing"]
+    }
+  ]
+}

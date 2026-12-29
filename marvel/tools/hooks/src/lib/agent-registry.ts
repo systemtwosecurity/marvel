@@ -1,6 +1,3 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Agent Registry
  *
@@ -12,7 +9,7 @@
  * serializes it to a temp file as a fallback for daemon restarts.
  */
 
-import { logDebug, type LogContext } from "./logger.js";
+import { logDebug, type LogContext } from "./logger";
 
 // ── Types ────────────────────────────────────────────────────────────
 

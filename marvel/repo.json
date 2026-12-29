@@ -1,0 +1,79 @@
+{
+  "baseBranch": "main",
+  "ticketIdPattern": null,
+  "trackerTools": null,
+  "allowRules": [],
+  "benignVariables": [],
+  "trustedMcpServers": [],
+  "commandWarnings": [],
+  "securityNotes": {
+    "deny": [],
+    "examples": []
+  },
+  "editChecks": {},
+  "editableCoveragePaths": [],
+  "importBoundaries": [],
+  "promptPathRoots": ["src", "lib", "test", "apps", "packages", "services", "docs", "scripts", "tools", "marvel"],
+  "verify": {
+    "commands": []
+  },
+  "verificationCommands": [],
+  "packs": {
+    "defaultPack": "code-quality",
+    "categoryKeywords": {
+      "code-quality": ["refactor", "duplication", "dead code", "naming", "overkill", "out of scope"],
+      "git-workflow": ["commit", "rebase", "merge conflict", "worktree", "pull request"],
+      "security": ["csrf", "xss", "cors", "sanitize", "injection", "secret"],
+      "testing": ["jest", "vitest", "pytest", "fixture", "assertion"]
+    },
+    "categoryAlias": {},
+    "categoriesWithoutPack": [],
+    "extensionPacks": {
+      ".ts": ["code-quality"],
+      ".tsx": ["code-quality"],
+      ".js": ["code-quality"],
+      ".jsx": ["code-quality"],
+      ".mjs": ["code-quality"],
+      ".cjs": ["code-quality"],
+      ".py": ["code-quality"],
+      ".spec.ts": ["testing", "code-quality"],
+      ".spec.tsx": ["testing", "code-quality"],
+      ".test.ts": ["testing", "code-quality"],
+      ".test.tsx": ["testing", "code-quality"],
+      ".test.js": ["testing", "code-quality"],
+      ".test.jsx": ["testing", "code-quality"]
+    },
+    "agentPacks": {
+      "review-testing": ["testing"],
+      "review-security": ["security"]
+    }
+  },
+  "review": {
+    "alwaysPacks": ["code-quality"],
+    "skillRoots": [".claude/skills"],
+    "contextAlways": [],
+    "skillRules": [],
+    "contextRules": [],
+    "externalDocs": [],
+    "structuralPaths": [],
+    "securityPaths": [],
+    "gatePaths": [],
+    "projectRoots": ["apps", "libs", "packages", "services", "tools"]
+  },
+  "refs": {
+    "instructionFiles": [],
+    "settingsFiles": []
+  },
+  "reviewBot": null,
+  "ci": { "workflowFile": "ci.yml", "requiredCheck": "CI", "descriptionCheck": null, "ignorablePending": null },
+  "prComments": { "ignoreAuthors": [], "ignoreBodies": [], "skipTitles": [] },
+  "worktreeScripts": { "install": null, "installFlag": null, "create": null, "remove": null },
+  "bugfixAgentVariable": null,
+  "skillNames": {
+    "prefixes": { "marvel-": "any skill the manifest lists" },
+    "fix": "Rename each folder and what names it, and record the old name in tools/agent-skills/renames.json."
+  },
+  "lessonMetadataKeys": [],
+  "lessonSearch": null,
+  "telemetry": null
+}

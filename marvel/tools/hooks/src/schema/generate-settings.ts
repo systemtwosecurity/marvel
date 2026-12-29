@@ -1,6 +1,3 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Claude Code Settings Generator
  *
@@ -12,14 +9,13 @@
  *   - Stops daemon on SessionEnd
  *
  * Usage:
- *   node dist/schema/generate-settings.js > ../../.claude/settings.json
- *   node dist/schema/generate-settings.js --write
+ *   node dist/cli.cjs generate-settings
+ *   node dist/cli.cjs generate-settings --write
  */
 
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath } from "url";
-import type { ClaudeSettings, CommandHookHandler, MatcherGroup } from "./settings-types.js";
+import type { ClaudeSettings, CommandHookHandler, MatcherGroup } from "./settings-types";
 
 // Use $CLAUDE_PROJECT_DIR for working directory independence
 const PROJECT_DIR = '"$CLAUDE_PROJECT_DIR"';
@@ -62,7 +58,11 @@ export const settings: ClaudeSettings = {
     PreToolUse: [
       matcherGroup(
         [commandHook("pre-tool-use", 90)],
-        "Bash|Edit|Write|Read"
+        "Edit|Write|Read"
+      ),
+      matcherGroup(
+        [{ ...commandHook("pre-tool-use", 60), onFailure: "block" }],
+        "Bash"
       ),
     ],
 
@@ -95,7 +95,7 @@ export const settings: ClaudeSettings = {
       ),
     ],
 
-    // Snapshot state before context compaction
+    // Clear injection cache before context compaction (audit-only, returns {})
     PreCompact: [
       matcherGroup([commandHook("pre-compact")]),
     ],
@@ -140,7 +140,8 @@ function findProjectRoot(startDir: string): string | null {
   const root = path.parse(current).root;
 
   while (current !== root) {
-    if (fs.existsSync(path.join(current, ".claude"))) {
+    // Require settings.json, not just .claude/ dir (Claude auto-creates .claude/plans/)
+    if (fs.existsSync(path.join(current, ".claude", "settings.json"))) {
       return current;
     }
     current = path.dirname(current);
@@ -149,57 +150,38 @@ function findProjectRoot(startDir: string): string | null {
   return null;
 }
 
-function generateSettings(): string {
+export function generateSettings(): string {
   return JSON.stringify(settings, null, 2);
 }
 
-function main(): void {
-  const args = process.argv.slice(2);
-  const writeFlag = args.includes("--write") || args.includes("-w");
+export function writeSettings(): void {
+  const projectRoot = findProjectRoot(process.cwd());
 
-  const json = generateSettings();
-
-  if (writeFlag) {
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
-    const projectRoot = findProjectRoot(process.cwd()) || findProjectRoot(__dirname);
-
-    if (!projectRoot) {
-      console.error("Error: Could not find project root (no .claude directory found)");
-      process.exit(1);
-    }
-
-    const settingsPath = path.join(projectRoot, ".claude", "settings.json");
-    const claudeDir = path.dirname(settingsPath);
-
-    if (!fs.existsSync(claudeDir)) {
-      fs.mkdirSync(claudeDir, { recursive: true });
-    }
-
-    // Read-merge-write: preserve existing settings, only update the hooks key
-    const generated = JSON.parse(json) as Record<string, unknown>;
-    let merged = generated;
-
-    if (fs.existsSync(settingsPath)) {
-      try {
-        const existing = JSON.parse(fs.readFileSync(settingsPath, "utf-8")) as Record<string, unknown>;
-        merged = { ...existing, hooks: generated.hooks };
-      } catch {
-        // Existing file is corrupted — back it up before overwriting
-        const backupPath = settingsPath + `.backup-${Date.now()}`;
-        try {
-          fs.copyFileSync(settingsPath, backupPath);
-          console.error(`Backed up corrupted settings to: ${backupPath}`);
-        } catch {
-          // Best-effort backup
-        }
-      }
-    }
-
-    fs.writeFileSync(settingsPath, JSON.stringify(merged, null, 2) + "\n");
-    console.error(`Written to: ${settingsPath}`);
-  } else {
-    console.log(json);
+  if (!projectRoot) {
+    console.error("Error: Could not find project root (no .claude/settings.json found)");
+    process.exit(1);
   }
-}
 
-main();
+  const settingsPath = path.join(projectRoot, ".claude", "settings.json");
+  const claudeDir = path.dirname(settingsPath);
+
+  if (!fs.existsSync(claudeDir)) {
+    fs.mkdirSync(claudeDir, { recursive: true });
+  }
+
+  // Read-merge-write: preserve existing settings (permissions, plansDirectory, etc.)
+  // and only update the hooks section.
+  let existing: Record<string, unknown> = {};
+  if (fs.existsSync(settingsPath)) {
+    try {
+      existing = JSON.parse(fs.readFileSync(settingsPath, "utf-8")) as Record<string, unknown>;
+    } catch {
+      // Corrupted file — start fresh but warn
+      console.error(`Warning: Could not parse existing ${settingsPath}, preserving only hooks`);
+    }
+  }
+
+  const merged = { ...existing, hooks: settings.hooks };
+  fs.writeFileSync(settingsPath, JSON.stringify(merged, null, 2) + "\n");
+  console.error(`Written to: ${settingsPath}`);
+}

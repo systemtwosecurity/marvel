@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "marvel": {
+      "command": "${CLAUDE_PROJECT_DIR:-.}/marvel/tools/hooks/scripts/marvel-mcp.sh",
+      "args": [],
+      "env": {}
+    }
+  }
+}

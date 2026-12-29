@@ -1,62 +1,10 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Guidance Detection
  *
  * Detects correction and direction patterns in user prompts.
  */
 
-import type { GuidanceType } from "../types.js";
-
-// Category keywords for classification.
-// Projects should customize this map by adding packs with relevant keywords.
-// These are generic starter categories that ship with MARVEL.
-const CATEGORY_KEYWORDS: Record<string, string[]> = {
-  "code-quality": [
-    "typescript",
-    "type",
-    "interface",
-    "async",
-    "await",
-    "promise",
-    "validation",
-    "error",
-    "pattern",
-    "import",
-    "export",
-  ],
-  "git-workflow": [
-    "git",
-    "commit",
-    "branch",
-    "merge",
-    "rebase",
-    "push",
-    "pull",
-    "worktree",
-  ],
-  "testing": [
-    "test",
-    "mock",
-    "assert",
-    "coverage",
-    "fixture",
-    "vitest",
-    "jest",
-    "expect",
-  ],
-  "security": [
-    "auth",
-    "security",
-    "cors",
-    "sanitize",
-    "validate",
-    "injection",
-    "xss",
-    "csrf",
-  ],
-};
+import type { GuidanceType } from "../types/implicit-marvel";
 
 // Direction patterns (explicit instructions)
 const DIRECTION_PATTERNS = [
@@ -69,65 +17,159 @@ const DIRECTION_PATTERNS = [
 ];
 
 /**
- * Detect the type of guidance in a user prompt.
+ * High-confidence positive-signal patterns. These mean "the most recent
+ * approach worked" — distinct from `task_end` which only marks a boundary.
+ * The /marvel-reflect command treats matches here as candidate success
+ * patterns and proposes them for promotion to a pack lesson.
+ *
+ * Anchored to start so we don't catch incidental occurrences mid-sentence
+ * ("I'm not sure that worked the first time...").
  */
-export function detectGuidanceType(
-  prompt: string,
-  correctionPatterns: RegExp[]
-): GuidanceType {
-  const normalizedPrompt = prompt.trim().toLowerCase();
+const SUCCESS_PATTERN_PATTERNS = [
+  /^\s*that\s+(actually\s+)?worked\b/i,
+  /^\s*it'?s?\s+fixed\b/i,
+  /^\s*it'?s?\s+working(\s+now)?\b/i,
+  /^\s*working\s+now\b/i,
+  /^\s*problem\s+solved\b/i,
+  /^\s*finally\s+works?\b/i,
+  /^\s*that\s+did\s+it\b/i,
+  /^\s*nice,?\s+(that|it)\s+worked\b/i,
+  /^\s*perfect[,.!]\s+keep\s+doing\s+that\b/i,
+  /^\s*yes[,.!]?\s+exactly\s+/i,
+  /^\s*great[,.!]?\s+that\s+worked\b/i,
+];
 
-  // Check for corrections first (highest priority)
-  for (const pattern of correctionPatterns) {
-    if (pattern.test(prompt)) {
-      return "correction";
-    }
-  }
-
-  // Check for explicit directions
-  for (const pattern of DIRECTION_PATTERNS) {
-    if (pattern.test(prompt)) {
-      return "direction";
-    }
-  }
-
-  // Check for task boundaries
-  if (/^(help|can you|please).*?(add|create|build|fix|implement)/i.test(prompt)) {
-    return "task_start";
-  }
-
-  if (/^(thanks|done|perfect|looks good|ship it|lgtm)/i.test(prompt)) {
-    return "task_end";
-  }
-
-  // Check for approvals/rejections
-  if (/^(yes|yeah|yep|correct|right|exactly)/i.test(prompt)) {
-    return "approval";
-  }
-
-  if (/^(no|nope|wrong|incorrect)/i.test(prompt)) {
-    return "rejection";
-  }
-
-  return "unknown";
+/**
+ * Pure: does the prompt match a success-pattern trigger phrase?
+ * Exported for the eval harness and for callers that want to gate downstream
+ * lesson-candidate building on this signal.
+ */
+export function isSuccessPattern(prompt: string): boolean {
+  return SUCCESS_PATTERN_PATTERNS.some((pat) => pat.test(prompt));
 }
 
 /**
- * Detect the category of guidance based on keywords.
+ * Detect the type of guidance in a user prompt.
+ *
+ * Pattern groups are accepted via `opts` so callers can wire their own
+ * canonical patterns (e.g. the user-prompt-submit hook passes the
+ * `CORRECTION_PATTERNS` / `TASK_START_PATTERNS` / `TASK_END_PATTERNS`
+ * constants from `types/implicit-marvel.ts`). When omitted, sensible
+ * defaults are used so eval cases and one-shot callers don't need to
+ * thread parameters.
+ *
+ * Both the hook and the eval flow now use this single implementation —
+ * see `hooks/user-prompt-submit.ts:detectGuidanceType` callsite.
  */
-export function detectCategory(prompt: string): string | undefined {
-  const normalizedPrompt = prompt.toLowerCase();
+export interface DetectGuidanceOptions {
+  /** Required when corrections matter — usually CORRECTION_PATTERNS. */
+  correctionPatterns?: RegExp[];
+  /**
+   * Correction patterns that only hold in short conversational prose — usually
+   * CONVERSATIONAL_CORRECTION_PATTERNS. Skipped entirely for prompts longer
+   * than `conversationalMaxChars`, where the same words are quotation, not
+   * correction.
+   */
+  conversationalCorrectionPatterns?: RegExp[];
+  /** Length ceiling for `conversationalCorrectionPatterns`. */
+  conversationalMaxChars?: number;
+  taskStartPatterns?: RegExp[];
+  taskEndPatterns?: RegExp[];
+  approvalPatterns?: RegExp[];
+  rejectionPatterns?: RegExp[];
+}
 
-  let bestCategory: string | undefined;
-  let bestScore = 0;
+/**
+ * Harness-injected content that reaches UserPromptSubmit as if it were a user prompt but is NOT
+ * user-authored feedback: background-task completion events, system reminders/notifications,
+ * slash-command expansions, and the headless-mode caveat banner. Capturing these as "guidance" would
+ * inflate the "direction" count and compute the correction/category signals over noise.
+ */
+const SYSTEM_GENERATED_MARKERS: RegExp[] = [
+  /<task-notification>/i,
+  /<system-reminder>/i,
+  /\[SYSTEM NOTIFICATION\b/i,
+  /<command-name>/i,
+  /<local-command-stdout>/i,
+  /<command-message>/i,
+  /^Caveat: The messages below were generated by the user while running/i,
+  // Peer-agent output and ambient UI state are relayed through the same channel
+  // as a user prompt. Neither is the user telling us anything.
+  /<agent-message\b/i,
+  /<cross-session-message\b/i,
+  /<scheduled-task\b/i,
+  /<in-app-browser-context\b/i,
+];
 
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    const score = keywords.filter((kw) => normalizedPrompt.includes(kw)).length;
-    if (score > bestScore) {
-      bestScore = score;
-      bestCategory = category;
+/**
+ * True when a prompt is system/harness-generated, not authored by the user. Guidance capture must
+ * skip these so the corpus reflects real user feedback. Conservative: matches an explicit marker
+ * anywhere (these markers never appear in genuine user prose).
+ */
+export function isSystemGeneratedPrompt(prompt: string): boolean {
+  return SYSTEM_GENERATED_MARKERS.some((re) => re.test(prompt));
+}
+
+const DEFAULT_TASK_START: RegExp[] = [
+  /^(help|can you|please).*?(add|create|build|fix|implement)/i,
+];
+const DEFAULT_TASK_END: RegExp[] = [/^(thanks|done|perfect|looks good|ship it|lgtm)/i];
+const DEFAULT_APPROVAL: RegExp[] = [/^(yes|yeah|yep|correct|right|exactly)/i];
+const DEFAULT_REJECTION: RegExp[] = [/^(no|nope|wrong|incorrect)/i];
+
+/** Replies that open like a correction ("no …") and leave the agent's course as it was. */
+const NOT_CORRECTIONS: RegExp[] = [
+  /^no[,.]?\s+(?:i\s+think\s+)?(?:it|that|this)(?:'?s|\s+is)\s+(?:fine|ok(?:ay)?|good)\W*$/i,
+  /^no[,.]?\s+(?:keep|leave)\s+(?:(?:it|that|this)\s+)?as\s+is\W*$/i,
+];
+
+export function detectGuidanceType(
+  prompt: string,
+  optsOrCorrections: RegExp[] | DetectGuidanceOptions = {},
+): GuidanceType {
+  const opts: DetectGuidanceOptions = Array.isArray(optsOrCorrections)
+    ? { correctionPatterns: optsOrCorrections }
+    : optsOrCorrections;
+  const keepsCourse = NOT_CORRECTIONS.some((pattern) => pattern.test(prompt));
+  const corrections = keepsCourse ? [] : (opts.correctionPatterns ?? []);
+  const conversationalCorrections = keepsCourse ? [] : (opts.conversationalCorrectionPatterns ?? []);
+  const taskStarts = opts.taskStartPatterns ?? DEFAULT_TASK_START;
+  const taskEnds = opts.taskEndPatterns ?? DEFAULT_TASK_END;
+  const approvals = opts.approvalPatterns ?? DEFAULT_APPROVAL;
+  const rejections = opts.rejectionPatterns ?? DEFAULT_REJECTION;
+
+  // Check for corrections first (highest priority).
+  for (const pattern of corrections) {
+    if (pattern.test(prompt)) return "correction";
+  }
+  if (prompt.length <= (opts.conversationalMaxChars ?? Infinity)) {
+    for (const pattern of conversationalCorrections) {
+      if (pattern.test(prompt)) return "correction";
     }
   }
 
-  return bestCategory;
+  // Success patterns ("that worked", "it's fixed") rank above plain task_end
+  // because they're a stronger signal — they mean a specific approach
+  // succeeded, not just that the conversation moved on.
+  if (isSuccessPattern(prompt)) return "success_pattern";
+
+  // Explicit directions ("always", "never", "from now on").
+  for (const pattern of DIRECTION_PATTERNS) {
+    if (pattern.test(prompt)) return "direction";
+  }
+
+  for (const pattern of taskStarts) {
+    if (pattern.test(prompt)) return "task_start";
+  }
+  for (const pattern of taskEnds) {
+    if (pattern.test(prompt)) return "task_end";
+  }
+  for (const pattern of approvals) {
+    if (pattern.test(prompt)) return "approval";
+  }
+  for (const pattern of rejections) {
+    if (pattern.test(prompt)) return "rejection";
+  }
+
+  return "clarification";
 }

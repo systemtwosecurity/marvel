@@ -1,24 +1,41 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
- * Security LLM Client
+ * Security LLM Helpers
  *
- * Uses `claude -p` for one-shot security analysis of ambiguous commands.
- * Implements fail-open behavior: on error, returns "allow" to fall back to native permissions.
+ * Shared types + helpers for the security gate's LLM second-opinion path.
+ * The actual LLM evaluation lives in `agent-evaluator.ts` (long-lived
+ * Claude CLI subprocess for low latency); this module provides:
+ *
+ *   - `LlmAnalysisResult` / `SuggestedRule` shape produced by the evaluator
+ *   - `escapeForPrompt` for value escaping in prompt templates
+ *   - `logDecision` / `logSuggestion` audit-trail writers
+ *   - `allow` / `deny` / `askUser` SDK-shaped output helpers used by
+ *     `permission-request.ts`
+ *   - `preToolUseAsk` / `unreadableInputResponse`: the PreToolUse ask, and the
+ *     fail-ask answer for a payload that is empty, cut off or has no tool name
+ *     (PermissionRequest `{}` already means ask, so it keeps `{}`)
+ *
+ * Any evaluation path added here must ask the user on every error, as
+ * `agent-evaluator.ts` does. It must never fall back to `allow`.
  */
 
 import * as fs from "fs";
 import * as path from "path";
-import type { SyncHookJSONOutput, PermissionRequestHookSpecificOutput } from "../sdk-types.js";
-import type { LogContext } from "./logger.js";
-import { logDebug, logWarn } from "./logger.js";
-import { getSecurityDir } from "./paths.js";
-import { redactSensitive } from "./redact.js";
+import type { SyncHookJSONOutput, PermissionRequestHookSpecificOutput } from "../sdk-types";
+import type { LogContext } from "./logger";
+import { logDebug, logWarn } from "./logger";
+import { getSecurityDir } from "./paths";
+import { redactSensitive } from "./redact";
 
-const MODEL = "haiku";
+const MODEL = "sonnet";
 
-// Response type for the analyzeWithLlm function
+// Structured rule suggestion from LLM evaluation
+export interface SuggestedRule {
+  type: "prefix" | "regex" | "contains";
+  pattern: string;
+  reason: string;
+}
+
+// Result shape produced by the LLM evaluator (agent-evaluator.ts).
 export interface LlmAnalysisResult {
   decision: "allow" | "deny" | "ask";
   reason: string;
@@ -26,12 +43,15 @@ export interface LlmAnalysisResult {
     allow?: Array<{ pattern: string; reason: string }>;
     deny?: Array<{ pattern: string; reason: string }>;
   };
-  suggestedRule?: { type: "prefix" | "regex" | "contains"; pattern: string; reason: string };
+  suggestedRule?: SuggestedRule;
 }
 
 /**
- * Escape special characters for safe inclusion in prompt.
- * Prevents prompt injection by neutralizing control sequences.
+ * Escape JSON control characters in a string before embedding it in a
+ * prompt template. This is a SYNTACTIC escape only — it prevents the
+ * value from breaking the JSON shape of the prompt; it does NOT defend
+ * against semantic prompt injection, so an escaped value is still
+ * untrusted input to the model.
  */
 export function escapeForPrompt(input: string): string {
   return input
@@ -160,3 +180,33 @@ export function deny(reason: string): SyncHookJSONOutput {
 export function askUser(_message?: string): SyncHookJSONOutput {
   return {};
 }
+
+/**
+ * Create a PreToolUse "ask" response. A PreToolUse `{}` hands the call to
+ * Claude Code's own resolver, which can run it unprompted, so a security gate
+ * that could not evaluate must ask explicitly.
+ */
+export function preToolUseAsk(reason: string): SyncHookJSONOutput {
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "ask",
+      permissionDecisionReason: reason,
+    },
+  };
+}
+
+export const BASH_INSPECTION_FAILURE_REASON =
+  "Bash inspection failed: user confirmation required";
+
+const UNREADABLE_INPUT_REASON =
+  "Hook input missing or unreadable: user confirmation required";
+
+/**
+ * Response for a hook whose stdin payload was empty or could not be parsed.
+ * PermissionRequest needs nothing: `{}` there already shows the dialog.
+ */
+export function unreadableInputResponse(hook: string | undefined): SyncHookJSONOutput {
+  return hook === "pre-tool-use" ? preToolUseAsk(UNREADABLE_INPUT_REASON) : {};
+}
+

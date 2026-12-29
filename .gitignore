@@ -1,32 +1,30 @@
 # MARVEL runtime data
 marvel/runs/
 marvel/guidance-archive.jsonl
-marvel/security/learned.jsonl
-marvel/security/suggestions.jsonl
-marvel/security/decisions.jsonl
-marvel/security/agent-evaluations.jsonl
+marvel/security/local.json
+marvel/security/*.jsonl
 
 # Build output
-marvel/tools/hooks/node_modules/
-marvel/tools/hooks/dist/
 node_modules/
+marvel/tools/hooks/dist/
+coverage/
 
-# OS files
-.DS_Store
-Thumbs.db
-
-# Editor files
-*.swp
-*.swo
-*~
-.idea/
-.vscode/
+# Claude Code, per user
+.claude/settings.local.json
+.claude/design-mode
+.claude/worktrees/
+CLAUDE.local.md
 
 # Environment
 .env
 .env.*
 !.env.example
 
-# Logs
+# Logs, editors and operating systems
 *.log
-pnpm-debug.log*
+*.swp
+*~
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

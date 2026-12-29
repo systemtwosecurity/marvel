@@ -1,1 +1,11 @@
-{"name":"code-quality","version":"1.0.0","owner":"team","description":"TypeScript code quality, patterns, and conventions","categories":["typescript","code-quality","patterns"],"applies_to":{"extensions":[".ts",".tsx",".js",".jsx"]},"excludes_paths":["node_modules/","dist/",".next/"]}
+{
+  "name": "code-quality",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "TypeScript and JavaScript code quality: error handling, type safety, naming and structure",
+  "categories": ["typescript", "code-quality", "patterns"],
+  "applies_to": {
+    "extensions": [".ts", ".tsx", ".js", ".jsx"]
+  },
+  "depends_on": []
+}

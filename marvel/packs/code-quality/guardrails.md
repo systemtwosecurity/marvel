@@ -1,6 +1,6 @@
 # Code Quality
 
-Standards for TypeScript code quality, patterns, and conventions across the codebase.
+Standards for TypeScript and JavaScript code quality, patterns, and conventions across the codebase. The rules about types apply to TypeScript files only.
 
 ## Error Handling
 
@@ -10,7 +10,7 @@ Standards for TypeScript code quality, patterns, and conventions across the code
 
 ## Naming Conventions
 
-- Use camelCase for variables and functions, PascalCase for types and components
+- Use camelCase for variables and functions, PascalCase for types, classes and UI components
 - Prefix boolean variables with `is`, `has`, `should`, or `can`
 - Use descriptive names that convey intent; avoid abbreviations
 

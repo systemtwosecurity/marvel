@@ -1,10 +1,7 @@
-// Copyright 2026 Detections AI
-// SPDX-License-Identifier: Apache-2.0
-
 /**
  * Claude Code Settings Validator
  *
- * Validates .claude/settings.json against the Claude Code schema.
+ * Validates .claude/settings.json against the Claude Code hook schema.
  * Run at build time to catch configuration errors early.
  *
  * Usage:
@@ -13,7 +10,6 @@
 
 import * as fs from "fs";
 import * as path from "path";
-import { fileURLToPath } from "url";
 import {
   type HookEventType,
   type HookHandlerType,
@@ -21,7 +17,7 @@ import {
   VALID_HOOK_EVENTS,
   VALID_HANDLER_TYPES,
   MATCHERLESS_EVENTS,
-} from "./settings-types.js";
+} from "./settings-types";
 
 // Type guards
 function isHookEventType(value: string): value is HookEventType {
@@ -192,8 +188,9 @@ function validateHookHandler(
   }
 
   if (!isHookHandlerType(h.type)) {
+    const typeStr = typeof h.type === "string" ? h.type : typeof h.type;
     errors.push(
-      `${hPrefix}.type: "${h.type}" is not valid. Must be: ${VALID_HANDLER_TYPES.join(", ")}`
+      `${hPrefix}.type: "${typeStr}" is not valid. Must be: ${VALID_HANDLER_TYPES.join(", ")}`
     );
     return;
   }
@@ -260,38 +257,32 @@ function validateCommandHandler(
 function validatePromptHandler(
   prefix: string,
   handler: Record<string, unknown>,
-  errors: string[],
-  warnings: string[]
+  _errors: string[],
+  _warnings: string[]
 ): void {
   // prompt is required
   if (typeof handler.prompt !== "string") {
-    errors.push(`${prefix}.prompt: required string field`);
+    _errors.push(`${prefix}.prompt: required string field`);
     return;
-  }
-
-  // Check for $ARGUMENTS placeholder
-  if (!handler.prompt.includes("$ARGUMENTS")) {
-    warnings.push(
-      `${prefix}.prompt: Does not include $ARGUMENTS placeholder. ` +
-      `The hook input JSON will be appended to the prompt.`
-    );
   }
 
   // Validate model field
   if (handler.model !== undefined && typeof handler.model !== "string") {
-    errors.push(`${prefix}.model: must be a string`);
+    _errors.push(`${prefix}.model: must be a string`);
   }
 }
 
 /**
- * Find the project root by looking for .claude directory
+ * Find the project root by looking for .claude/settings.json.
+ * Requires settings.json to exist (not just .claude/ directory) to avoid
+ * false positives from Claude Code auto-creating .claude/plans/ in subdirectories.
  */
 function findProjectRoot(startDir: string): string | null {
   let current = startDir;
   const root = path.parse(current).root;
 
   while (current !== root) {
-    if (fs.existsSync(path.join(current, ".claude"))) {
+    if (fs.existsSync(path.join(current, ".claude", "settings.json"))) {
       return current;
     }
     current = path.dirname(current);
@@ -303,7 +294,7 @@ function findProjectRoot(startDir: string): string | null {
 /**
  * CLI entry point
  */
-async function main(): Promise<void> {
+function main(): void {
   const args = process.argv.slice(2);
 
   // Determine settings path
@@ -313,11 +304,10 @@ async function main(): Promise<void> {
     settingsPath = path.resolve(args[0]);
   } else {
     // Find project root from current directory or __dirname
-    const __dirname = path.dirname(fileURLToPath(import.meta.url));
     const projectRoot = findProjectRoot(process.cwd()) || findProjectRoot(__dirname);
 
     if (!projectRoot) {
-      console.error("Error: Could not find project root (no .claude directory found)");
+      console.error("Error: Could not find project root (no .claude/settings.json found)");
       console.error("Usage: node validate-settings.js [path-to-settings.json]");
       process.exit(1);
     }
@@ -340,15 +330,15 @@ async function main(): Promise<void> {
   try {
     content = fs.readFileSync(settingsPath, "utf-8");
   } catch (e) {
-    console.error(`Error reading file: ${e}`);
+    console.error(`Error reading file: ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 
   try {
     settings = JSON.parse(content);
   } catch (e) {
-    console.error(`Error: Invalid JSON in settings.json`);
-    console.error(`  ${e}`);
+    console.error("Error: Invalid JSON in settings.json");
+    console.error(`  ${e instanceof Error ? e.message : String(e)}`);
     process.exit(1);
   }
 
@@ -381,8 +371,6 @@ async function main(): Promise<void> {
   }
 }
 
-// Run if executed directly
-main().catch((e) => {
-  console.error("Unexpected error:", e);
-  process.exit(1);
-});
+if (require.main === module) {
+  main();
+}

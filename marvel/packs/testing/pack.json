@@ -1,1 +1,11 @@
-{"name":"testing","version":"1.0.0","owner":"team","description":"Test quality and testing best practices","categories":["testing","vitest","test-quality"],"applies_to":{"extensions":[".test.ts",".test.tsx",".spec.ts",".spec.tsx"]}}
+{
+  "name": "testing",
+  "version": "1.0.0",
+  "owner": "marvel",
+  "description": "Writing tests that are reliable, independent and specific, in any language or test framework",
+  "categories": ["testing", "test-quality", "mocking"],
+  "depends_on": [],
+  "applies_to": {
+    "paths": ["**/*.test.*", "**/*.spec.*", "**/*_test.*", "**/test_*.py"]
+  }
+}

@@ -1,0 +1,8 @@
+dist/
+.daemon-spec-*/
+node_modules/
+*.log
+.DS_Store
+coverage/
+.nyc_output/
+.mcp-spec-*/
