@@ -28,7 +28,7 @@
     {
       "id": "allow-git-fetch-no-prune",
       "type": "regex",
-      "pattern": "^git\\s+fetch(\\s+(--all|--tags|--no-tags|--prune|--prune-tags|origin|upstream|--quiet|-q|--verbose|-v))*\\s*$",
+      "pattern": "^git\\s+fetch(\\s+(--all|--tags|--no-tags|--prune|origin|upstream|--quiet|-q|--verbose|-v))*\\s*$",
       "reason": "Git fetch (network read-only)"
     },
     { "id": "allow-git-worktree-list", "type": "regex", "pattern": "^git\\s+worktree\\s+list\\b", "reason": "Read-only worktree listing" },
