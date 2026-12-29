@@ -2,6 +2,14 @@
 
 Each release of MARVEL is listed here, newest first.
 
+## 0.2.1
+
+- **Command gate:** `git fetch origin --prune tag '*'` is no longer approved as a read-only fetch. It deletes every local
+  tag the remote does not have, including tags that were never pushed. 0.2.0 closed the same hole for `--prune-tags` only.
+  Fetching a branch, a commit or a variable is approved as before.
+
+To update from 0.2.0, pull the MARVEL clone and run `marvel-init` again, as described in [Updating](README.md#updating).
+
 ## 0.2.0
 
 Version 0.2.0 replaces the 0.1.0 tree with the engine, skills, agents and packs that MARVEL's maintainers use every day.

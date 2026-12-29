@@ -1,6 +1,6 @@
 {
   "name": "marvel-hooks",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "The MARVEL engine: hook handlers, lesson search and the command line",
   "license": "Apache-2.0",
